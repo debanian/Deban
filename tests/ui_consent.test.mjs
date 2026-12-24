@@ -1,6 +1,7 @@
 // Run with `node --test tests/ui_consent.test.mjs` (also run by test_ui_consent.py).
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { confirmBeforeStart, aiNotice, voiceprintChoice } from '../ui/src/consentFlow.js'
 import { CONSENT_STRINGS } from '../ui/src/consentStrings.js'
 
@@ -82,4 +83,23 @@ test('every text exists in the four interface languages', () => {
   // Taiwan wording, not converted Simplified Chinese.
   const hant = Object.values(CONSENT_STRINGS['zh-Hant']).map((v) => typeof v === 'function' ? v('x', 'y', 'z') : v).join('')
   assert.doesNotMatch(hant, /数据|數據|默认|默認|软件|网络/)
+})
+
+test('alert kinds are fixed words in every language, not model output', () => {
+  const text = readFileSync(new URL('../ui/src/i18n.js', import.meta.url), 'utf8')
+  for (const key of ['yourTurn', 'consider', 'kindCONTRIBUTE', 'kindASK']) {
+    assert.equal(text.match(new RegExp(`\\b${key}: '`, 'g')).length, 3, key) // zh (and zh-Hant from it), ja, en
+  }
+})
+
+test('the interface never says it is watching or listening to the people in a meeting', () => {
+  const text = readFileSync(new URL('../ui/src/i18n.js', import.meta.url), 'utf8')
+  assert.doesNotMatch(text, /监视|监控|监听|監視|監控|監聽|[Mm]onitoring|[Ss]urveil|'Listening/)
+})
+
+test('the AI notice names decisions, to-dos and the questions you ask', () => {
+  const words = { en: ['decisions', 'to-dos', 'questions you ask'], ja: ['決定事項', 'TODO', 'ご質問'], zh: ['决定事项', '待办', '提出的问题'], 'zh-Hant': ['決議事項', '待辦事項', '提出的問題'] }
+  for (const [lang, expected] of Object.entries(words)) {
+    for (const word of expected) assert.ok(CONSENT_STRINGS[lang].consentAiAlso.includes(word), `${lang}: ${word}`)
+  }
 })

@@ -432,7 +432,7 @@ export default function History({ onRenamed, mode, histTick, openId, onOpened, o
                 <div className="card" style={{ padding: '12px 16px', marginBottom: 4 }}>
                   {summary.map((s, i) => (
                     <div className="ref-point" key={i}>
-                      <span className="txt">{pickText(s, cardLang)}</span>
+                      <span className="txt">{pickText(s, cardLang)}{s.native ? <span className="native">{s.native}</span> : null}</span>
                       {s.uid ? <span className="jump" title={T('jumpTo')} onClick={() => jumpTo(s.uid)}>↗</span> : null}
                     </div>
                   ))}
@@ -446,7 +446,7 @@ export default function History({ onRenamed, mode, histTick, openId, onOpened, o
                   {decisions.map((s, i) => (
                     <div className="ref-point" key={i}>
                       <span className="cb">✔</span>
-                      <span className="txt">{pickText(s, cardLang)}</span>
+                      <span className="txt">{pickText(s, cardLang)}{s.native ? <span className="native">{s.native}</span> : null}</span>
                       {s.uid ? <span className="jump" title={T('jumpTo')} onClick={() => jumpTo(s.uid)}>↗</span> : null}
                     </div>
                   ))}
@@ -462,7 +462,7 @@ export default function History({ onRenamed, mode, histTick, openId, onOpened, o
                       <span className="cb">☐</span>
                       <span className="txt">
                         {s.owner ? <span className={'td-owner' + (s.owner === 'me' ? ' me' : '')}>{s.owner === 'me' ? T('me') : s.owner}</span> : null}
-                        {pickText(s, cardLang)}
+                        {pickText(s, cardLang)}{s.native ? <span className="native">{s.native}</span> : null}
                       </span>
                       {s.uid ? <span className="jump" title={T('jumpTo')} onClick={() => jumpTo(s.uid)}>↗</span> : null}
                     </div>
@@ -516,6 +516,7 @@ export default function History({ onRenamed, mode, histTick, openId, onOpened, o
                       <div className="h" onClick={toggle}>{lbl}{(() => { const u = utts.find((x) => x.uid === iv.utterance_id); return u && u.off != null ? <span className="at">{fmtOff(u.off)}</span> : null })()}
                         {iv.verdict ? <span className="rated" title={iv.verdict === 'good' ? T('ivGood') : T('ivBad')}>{iv.verdict === 'good' ? <IcThumbUp size={12} filled /> : <IcThumbDown size={12} filled />}</span> : null}
                         <span className="chev">{open ? '▴' : '▾'}</span></div>
+                      {pk.ask ? <div className="ask-native" onClick={toggle}>{pk.ask}</div> : null}
                       <div className="q" onClick={toggle}>{iv.by_speaker}: {pk.question}</div>
                       {open && (
                         <div className="iv-detail">
@@ -529,13 +530,18 @@ export default function History({ onRenamed, mode, histTick, openId, onOpened, o
                               ))}
                             </div>
                           )}
-                          {((pk.why || iv.why) || points.length > 0) && (
-                            <div className="why iv-sec">
-                              <div className="sec-k">{T('whySecLbl')}</div>
-                              {(pk.why || iv.why) ? <div className="why-line">{pk.why || iv.why}</div> : null}
-                              {points.length > 0 && <div className="ctx">{points.map((c, i) => <div key={i}>· {c}</div>)}</div>}
-                            </div>
-                          )}
+                          {((pk.why || iv.why) || points.length > 0) && (() => {
+                            const reason = (
+                              <>
+                                <div className="sec-k">{T('whySecLbl')}</div>
+                                {(pk.why || iv.why) ? <div className="why-line">{pk.why || iv.why}</div> : null}
+                                {points.length > 0 && <div className="ctx">{points.map((c, i) => <div key={i}>· {c}</div>)}</div>}
+                              </>
+                            )
+                            return pk.ask
+                              ? <details className="why iv-sec folded"><summary className="why-btn">{T('explainDetails')}</summary>{reason}</details>
+                              : <div className="why iv-sec">{reason}</div>
+                          })()}
                           <div className="a iv-sec">
                             <div className="sec-k">{T('replyLbl')}</div>
                             <StanceReply iv={iv} lang={cardLang} />
