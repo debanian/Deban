@@ -17,7 +17,7 @@ export const I18N = {
   zh: {
     tagline: '让每一次发言都更有自信',
     home: '主页', live: '会议', mtgWord: '会议', renameMtgTip: '点击修改会议名', history: '历史', settings: '设置',
-    listening: '监听中', paused: '已暂停', idle: '未在会议中', connecting: '连接中…',
+    listening: '会议中', paused: '已暂停', idle: '未在会议中', connecting: '连接中…',
     archiving: '上一场会议正在后台归档（不影响开始新会议）', archivedDone: '上一场会议已归档 ✓',
     spkMergeMsg: (l) => `把「${l}」在本场的全部发言并给谁？`,
     spkDelUttsConfirm: (n, c) => `删除「${n}」在本场的全部 ${c} 句发言？不可恢复。`,
@@ -110,7 +110,7 @@ meTag: '本人', micOn: '麦克风采集中', micOff: '麦克风未开启（设�
   ja: {
     tagline: '会議の出番を逃さない',
     home: 'ホーム', live: '会議', trGlyph: '訳', mtgWord: '会議', renameMtgTip: 'クリックして会議名を変更', history: '履歴', settings: '設定',
-    listening: '監視中', paused: '一時停止中', idle: '会議なし', connecting: '接続中…',
+    listening: '会議中', paused: '一時停止中', idle: '会議なし', connecting: '接続中…',
     archiving: '前の会議をバックグラウンドで保存中（新しい会議は開始できます）', archivedDone: '前の会議を保存しました ✓',
     spkMergeMsg: (l) => `「${l}」のこの会議の発言をどの話者に統合しますか？`,
     spkDelUttsConfirm: (n, c) => `「${n}」のこの会議の発言 ${c} 件をすべて削除しますか？元に戻せません。`,
@@ -203,7 +203,7 @@ meTag: '自分', micOn: 'マイク取得中', micOff: 'マイク未使用（設�
   en: {
     tagline: 'Your moment',
     home: 'Home', live: 'Live', trGlyph: 'TR', mtgWord: 'Meeting', renameMtgTip: 'Click to rename the meeting', history: 'History', settings: 'Settings',
-    listening: 'Listening', paused: 'Paused', idle: 'No meeting', connecting: 'Connecting…',
+    listening: 'In meeting', paused: 'Paused', idle: 'No meeting', connecting: 'Connecting…',
     archiving: 'Archiving previous meeting in background (you can start a new one)', archivedDone: 'Previous meeting archived ✓',
     spkMergeMsg: (l) => `Reassign all of "${l}"'s utterances in this meeting to:`,
     spkDelUttsConfirm: (n, c) => `Delete all ${c} utterances by "${n}" in this meeting? Cannot be undone.`,
