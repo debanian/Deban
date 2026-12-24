@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { T } from '../i18n.js'
-import { api, post, put, del, upload } from '../api.js'
+import { api, post, put, del, upload, uploadErrorKey } from '../api.js'
 import { modal } from '../components/Modal.jsx'
 import { IcDoc, IcUpload, IcEdit, IcTrash, IcDownload } from '../components/Icons.jsx'
 import PillSelect from '../components/PillSelect.jsx'
@@ -29,7 +29,7 @@ export default function Library() {
     if (!f) return
     if (f.size > 10 * 1024 * 1024) { await modal.confirm({ message: T('uploadTooLarge'), okText: T('ok') }); return }
     const r = await upload('/context', f)
-    if (r && r.error) { await modal.confirm({ message: T(r.error === 'too large' ? 'uploadTooLarge' : 'uploadNoText'), okText: T('ok') }); return }
+    if (r && r.error) { await modal.confirm({ message: T(uploadErrorKey(r.error)), okText: T('ok') }); return }
     reload()
   }
   const addText = async () => {

@@ -66,7 +66,10 @@ def _digest(path):
 
 def status():
     out = dict(_status)
-    out["ready"] = {r: is_ready(r) for r in FILES}
+    # Only what is needed now: the speaker model is wanted only after the user
+    # has agreed to speaker recognition, and first-run setup waits for this list.
+    from . import consent
+    out["ready"] = {r: is_ready(r) for r in FILES if r != ECAPA or consent.voiceprint_allowed()}
     return out
 
 
