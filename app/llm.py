@@ -1,6 +1,7 @@
 import json
 import logging
 import os
+import re
 import tempfile
 import threading
 import time
@@ -74,6 +75,19 @@ def _connection(data, current=None):
     return Connection(provider, model, base_url, key)
 
 
+def _leading_object(text, key):
+    """The JSON object made of everything before `key`, once `key` has started."""
+    match = re.search(r',\s*"%s"\s*:' % re.escape(key), text)
+    if not match:
+        return None
+    head = text[:match.start()].strip().removeprefix("```json").removeprefix("```")
+    try:
+        value = json.loads(head + "}")
+    except ValueError:
+        return None
+    return value if isinstance(value, dict) else None
+
+
 class LLM:
     def __init__(self):
         self._lock = threading.Lock()
@@ -82,6 +96,7 @@ class LLM:
         self._path = config.DATA_DIR / "ai-connection.json"
         self.connection = None
         self._valid = False
+        self._no_stream = None
         try:
             self.connection = _connection(json.loads(self._path.read_text(encoding="utf-8")))
         except FileNotFoundError:
@@ -173,7 +188,7 @@ class LLM:
         from .pipeline import pipeline
         pipeline._pub_state()
 
-    def _request(self, connection, system, user, max_tokens, timeout, json_mode):
+    def _request(self, connection, system, user, max_tokens, timeout, json_mode, on_text=None):
         headers = {}
         messages = [{"role": "user", "content": user}]
         body = {"model": connection.model, "messages": messages}
@@ -196,8 +211,19 @@ class LLM:
                 body["response_format"] = {"type": "json_object"}
             path = "/chat/completions"
         try:
-            response = self._client.post(connection.base_url + path, headers=headers, json=body, timeout=timeout)
-            response.raise_for_status()
+            url = connection.base_url + path
+            if on_text:
+                body["stream"] = True
+                if connection.provider == "openai":
+                    body["stream_options"] = {"include_usage": True}
+                with self._client.stream("POST", url, headers=headers, json=body, timeout=timeout) as response:
+                    response.raise_for_status()
+                    if "text/event-stream" in response.headers.get("content-type", ""):
+                        return self._read_stream(response, on_text)
+                    response.read()  # a server that ignores "stream" answers in one piece
+            else:
+                response = self._client.post(url, headers=headers, json=body, timeout=timeout)
+                response.raise_for_status()
             payload = response.json()
             usage = payload.get("usage") or {}
             if connection.provider in ("anthropic", "opencode_messages"):
@@ -222,7 +248,37 @@ class LLM:
         except (KeyError, IndexError, TypeError, AttributeError, ValueError):
             raise LLMUnavailable("invalid_response") from None
 
-    def chat(self, system, user, max_tokens=1200, timeout=None, role="answer", json_mode=False):
+    @staticmethod
+    def _read_stream(response, on_text):
+        """Server-sent events of the three request formats."""
+        text, tokens = "", [0, 0, 0]
+        for line in response.iter_lines():
+            if not line.startswith("data:"):
+                continue
+            data = line[5:].strip()
+            if data == "[DONE]":
+                break
+            event = json.loads(data)
+            kind = event.get("type")
+            if kind in ("error", "response.failed") or event.get("error"):
+                raise LLMUnavailable("stream_error")
+            usage = event.get("usage") or (event.get("message") or {}).get("usage") \
+                or (event.get("response") or {}).get("usage") or {}
+            tokens[0] = usage.get("input_tokens") or usage.get("prompt_tokens") or tokens[0]
+            tokens[1] = usage.get("output_tokens") or usage.get("completion_tokens") or tokens[1]
+            delta = ""
+            if kind == "content_block_delta":
+                delta = (event.get("delta") or {}).get("text") or ""
+            elif kind == "response.output_text.delta":
+                delta = event.get("delta") or ""
+            elif event.get("choices"):
+                delta = (event["choices"][0].get("delta") or {}).get("content") or ""
+            if delta:
+                text += delta
+                on_text(text)
+        return text.strip(), tuple(int(n or 0) for n in tokens)
+
+    def chat(self, system, user, max_tokens=1200, timeout=None, role="answer", json_mode=False, on_text=None):
         connection = self.connection
         if connection is not None and not consent.ai_allowed(connection.provider, connection.base_url):
             raise LLMUnavailable("notice_required")
@@ -230,7 +286,18 @@ class LLM:
             raise LLMUnavailable("missing_connection")
         start = time.monotonic()
         try:
-            text, tokens = self._request(connection, localization.prompt(system), user, max_tokens, timeout or 30, json_mode)
+            request = (connection, localization.prompt(system), user, max_tokens, timeout or 30, json_mode)
+            if on_text and self._no_stream != connection:
+                try:
+                    text, tokens = self._request(*request, on_text=on_text)
+                except LLMUnavailable as error:
+                    if str(error) != "http_400":
+                        raise
+                    # This server rejects streaming: remember that and ask plainly.
+                    self._no_stream = connection
+                    text, tokens = self._request(*request)
+            else:
+                text, tokens = self._request(*request)
         except LLMUnavailable as error:
             if str(error) in {"http_401", "http_403", "http_404"}:
                 with self._lock:
@@ -242,13 +309,29 @@ class LLM:
         self._record(connection, role, tokens, int((time.monotonic() - start) * 1000))
         return text
 
-    def chat_json(self, system, user, max_tokens=1800, timeout=None, role="answer"):
+    def chat_json(self, system, user, max_tokens=1800, timeout=None, role="answer", early=None):
+        """`early` is (key, callback): the answer is streamed, and the callback gets the
+        fields before `key` as soon as they are complete. It returns True once it has
+        used them, after which the same request is never repeated."""
+        on_text, used = None, []
+        if early:
+            key, callback = early
+
+            def on_text(text):
+                if not used:
+                    head = _leading_object(text, key)
+                    if head is not None and callback(head):
+                        used.append(head)
+
         for _ in range(2):
-            raw = self.chat(system, user, max_tokens, timeout=timeout, role=role, json_mode=True)
+            extra = {"on_text": on_text} if on_text else {}
+            raw = self.chat(system, user, max_tokens, timeout=timeout, role=role, json_mode=True, **extra)
             raw = raw.strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip()
             try:
                 return json.loads(raw)
             except ValueError:
+                if used:
+                    return used[0]
                 user += "\nReturn only valid JSON."
         log.warning("Invalid JSON from AI provider for %s", role)
         return None

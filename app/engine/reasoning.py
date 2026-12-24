@@ -2,7 +2,7 @@ import json
 import logging
 import time
 
-from .. import config, db, localization
+from .. import config, db, explain, localization
 from ..context import profile, glossary, files
 from .. import memory
 from ..events import bus
@@ -216,13 +216,70 @@ class ReasoningEngine:
             prompt += ("\n\nA name before an honorific may be a transcription error resembling the user's name. "
                        "Use context to determine whether the user is addressed.")
         src = src_name()
-        data = self.llm.chat_json(localization.localized_prompt("opportunity", _system_prompt(src), src=src), prompt, max_tokens=700, timeout=20.0, role="opportunity")
-        if data and ("type" not in data or "confidence" not in data):
-            log.warning("engine: reply without verdict (lane=%s, %d fields) — retrying", lane,
-                        len(data) if isinstance(data, (dict, list)) else 0)
-            data = self.llm.chat_json(localization.localized_prompt("opportunity", _system_prompt(src), src=src), prompt, max_tokens=700, timeout=20.0, role="opportunity")
+        system = localization.localized_prompt("opportunity", _system_prompt(src), src=src)
+        native = explain.native_language()
+        limits = {"max_tokens": 700, "timeout": 20.0}
+        judged = []
+        options = {}
+        if native:
+            system = f"{system}\n\n{explain.instructions('opportunity', native)}"
+            limits = {"max_tokens": 1400, "timeout": 30.0}
+
+            def early(head):
+                # Show the alert on the original fields; the explanation is still coming.
+                if not all(k in head for k in ("type", "confidence", "question", "reply_src", "why")):
+                    return False
+                try:
+                    judged.append(self._judge(head, meeting_id, utterance_id, trigger_text, trigger_spk, lane, t0))
+                except Exception:
+                    log.exception("engine: early alert failed")
+                    return False
+                return True
+
+            options["early"] = ("ask_native", early)
+        try:
+            data = self.llm.chat_json(system, prompt, role="opportunity", **limits, **options)
+            if not judged and data and ("type" not in data or "confidence" not in data):
+                log.warning("engine: reply without verdict (lane=%s, %d fields) — retrying", lane,
+                            len(data) if isinstance(data, (dict, list)) else 0)
+                data = self.llm.chat_json(system, prompt, role="opportunity", **limits, **options)
+        except Exception:
+            if not judged:
+                raise
+            log.warning("engine: explanation did not arrive (lane=%s)", lane, exc_info=True)
+            return judged[0]
+        if judged:
+            if judged[0] and data:
+                self._add_explanation(judged[0], data)
+            return judged[0]
         if not data:
             return None
+        return self._judge(data, meeting_id, utterance_id, trigger_text, trigger_spk, lane, t0)
+
+    def _explanation(self, data, reply_src):
+        """Checked explanation fields of one answer; empty when not asked for."""
+        if not explain.native_language():
+            return "", {}
+        ask = data.get("ask_native")
+        ask = ask.strip()[:300] if isinstance(ask, str) else ""
+        names = [*self.speakers.known_names(), *(config.get("my_names") or []), config.get("self_name")]
+        return ask, explain.reply_fields(reply_src, data.get("reply_meaning"), data.get("reply_ruby"), names)
+
+    def _add_explanation(self, ev, data):
+        ask, fields = self._explanation(data, ev["reply_src"])
+        if not ask and not fields:
+            return
+        # The published alert is not edited: another thread may be sending it.
+        row = db.query_one("SELECT replies FROM interventions WHERE id=?", (ev["iv_id"],))
+        stored = json.loads((row or {}).get("replies") or "{}")
+        stored.setdefault(ev["stance"], {}).update(fields)
+        db.execute("UPDATE interventions SET ask_native=?, replies=? WHERE id=?",
+                   (ask, db.to_json(stored), ev["iv_id"]))
+        bus.publish({"type": "intervention_update", "iv_id": ev["iv_id"], "uid": ev["uid"],
+                     "ask_native": ask, "replies": stored})
+
+    def _judge(self, data, meeting_id, utterance_id, trigger_text, trigger_spk, lane, t0):
+        """Decide whether an answer becomes an alert, and publish it if so."""
         typ = str(data.get("type", "NONE")).upper()
         if typ == "RESPOND" and lane not in self.DIRECT_LANES:
             typ = "CONSIDER"
@@ -332,6 +389,8 @@ class ReasoningEngine:
             stance = "neutral"
         replies = {stance: {"guide": str(data.get("reply_guide", "")), "guide_src": str(data.get("reply_guide_src", "")),
                             "src": str(data.get("reply_src", "")), "out": str(data.get("reply_out", ""))}}
+        ask_native, explained = self._explanation(data, replies[stance]["src"])
+        replies[stance].update(explained)
         ctx_src = [str(c) for c in (data.get("context_points_src") or [])]
         iv_id = db.insert("interventions", {
             "meeting_id": meeting_id, "utterance_id": utterance_id, "latency_ms": tti_ms,
@@ -346,6 +405,7 @@ class ReasoningEngine:
             "stance": stance, "replies": db.to_json(replies),
             "sources": db.to_json(sources), "why": why, "why_src": str(data.get("why_src", "")), "lane": lane,
             "facts": db.to_json(getattr(self, "_last_facts", []) or []),
+            "ask_native": ask_native,
             "created_at": db.now()})
         if getattr(self, "_last_facts", None):
             try:
@@ -360,7 +420,7 @@ class ReasoningEngine:
               "reply_out": str(data.get("reply_out", "")),
               "reply_guide": str(data.get("reply_guide", "")),
               "reply_guide_src": str(data.get("reply_guide_src", "")),
-              "stance": stance, "replies": replies,
+              "stance": stance, "replies": replies, "ask_native": ask_native,
               "sources": sources,
               "latency_ms": int((time.time() - t0) * 1000)}
         bus.publish(ev)
@@ -399,12 +459,20 @@ class ReasoningEngine:
                              f'"src": "spoken example in {src}, at most two sentences"}}' for style in missing) + "}")
         user_p = (f"Question: {iv['question_src'] or iv['question']}\n"
                   f"Existing ({have}) guidance: {cur.get('guide', '')}\nExisting example: {cur.get('src', '')}")
-        data = self.llm.chat_json(sys_p, user_p, max_tokens=900, timeout=25.0, role="answer") or {}
+        native = explain.native_language()
+        max_tokens, timeout = 900, 25.0
+        if native:
+            sys_p = f"{sys_p}\n\n{explain.instructions('stances', native)}"
+            max_tokens, timeout = 1800, 45.0
+        data = self.llm.chat_json(sys_p, user_p, max_tokens=max_tokens, timeout=timeout, role="answer") or {}
         for s in missing:
             d = data.get(s) or {}
             if d.get("src") or d.get("guide"):
                 replies[s] = {"guide": str(d.get("guide", "")), "guide_src": str(d.get("guide_src", "")),
                               "src": str(d.get("src", "")), "out": str(d.get("out", ""))}
+                if native:
+                    names = [*self.speakers.known_names(), *(config.get("my_names") or []), config.get("self_name")]
+                    replies[s].update(explain.reply_fields(replies[s]["src"], d.get("meaning"), d.get("ruby"), names))
         db.execute("UPDATE interventions SET replies=? WHERE id=?", (db.to_json(replies), iv_id))
         return replies
 

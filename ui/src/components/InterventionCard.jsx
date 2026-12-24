@@ -37,6 +37,7 @@ export function laneLabel(l) { const k = 'lane_' + l; const v = T(k); return v =
 export { useCardLang, LangToggle, pickText } from './contentLang.jsx'
 import { useCardLang, LangToggle, useTranslateEnabled } from './contentLang.jsx'
 import SpeakerChip from './SpeakerChip.jsx'
+import Furigana from './Furigana.jsx'
 const parseJ = (v, dflt) => { if (v == null || v === '') return dflt; if (typeof v !== 'string') return v; try { const x = JSON.parse(v); return x == null ? dflt : x } catch { return dflt } }
 export function pick(iv, lang) {
   const ctxSrc = parseJ(iv.context_src, []), ctx = parseJ(iv.context, [])
@@ -44,6 +45,7 @@ export function pick(iv, lang) {
     question: lang === 'src' ? (iv.question_src || iv.question) : iv.question,
     why: lang === 'src' ? (iv.why_src || iv.why) : iv.why,
     points: lang === 'src' ? (ctxSrc.length ? ctxSrc : ctx) : ctx,
+    ask: iv.ask_native || '',
   }
 }
 
@@ -56,6 +58,7 @@ export function StanceReply({ iv, lang }) {
   const r = replies[stance] || (stance === dflt ? base : null)
   const guide = r ? (lang === 'src' ? (r.guide_src || r.guide) : r.guide) : ''
   const example = r ? (lang === 'src' ? r.src : (r.out || r.src)) : ''
+  const meaning = r && example === r.src ? r.meaning : ''
   return (
     <>
       <div className="rs-acts">
@@ -75,7 +78,8 @@ export function StanceReply({ iv, lang }) {
         {r ? (
           <>
             {guide ? <div className="reply-guide">{guide}</div> : null}
-            {example ? <div className="reply-ex"><span className="lb">{T('exampleLbl')}</span>{example}</div> : null}
+            {example ? <div className="reply-ex"><span className="lb">{T('exampleLbl')}</span>{r.ruby && example === r.src ? <Furigana text={example} ruby={r.ruby} /> : example}</div> : null}
+            {meaning ? <div className="reply-meaning"><span className="lb">{T('explainMeaning')}</span>{meaning}</div> : null}
           </>
         ) : <div className="reply-ex" style={{ color: 'var(--dim)' }}>{T('stancePending')}</div>}
       </div>
@@ -132,6 +136,8 @@ export default function InterventionCard({ iv, onClose, utts, compact }) {
   const kindCls = { RESPOND: '', CONSIDER: 'consider', CONTRIBUTE: 'contribute', ASK: 'ask' }[iv.kind] || 'consider'
   const kindLabel = { RESPOND: T('yourTurn'), CONSIDER: T('consider'), CONTRIBUTE: T('kindCONTRIBUTE'), ASK: T('kindASK') }[iv.kind] || T('consider')
   const p = pick(iv, lang)
+  // With an explanation, the closed card shows what to say and what it means.
+  const explained = (() => { const r = parseJ(iv.replies, {})[iv.stance || 'neutral']; return r?.meaning && r.src ? r : null })()
   const previewGuide = (() => { const rs = parseJ(iv.replies, {}); const r = rs[iv.stance || 'neutral']; const g = r ? (lang === 'src' ? (r.guide_src || r.guide) : r.guide) : (lang === 'src' ? (iv.reply_guide_src || iv.reply_guide) : iv.reply_guide); return g || iv.reply_src })()
 
   const dismiss = () => onClose()
@@ -146,6 +152,7 @@ export default function InterventionCard({ iv, onClose, utts, compact }) {
       </div>
       <div className="iv-body">
       <div className="q">{iv.by}: {p.question}</div>
+      {p.ask && !iv.cancelled ? <div className="ask-native"><span className="lb">{T('explainAsk')}</span>{p.ask}</div> : null}
       {ctxLines.length > 0 && (
         <div className="ctx-lines">
           <div className="ctx-k">{T('ctxLbl')}</div>
@@ -164,7 +171,9 @@ export default function InterventionCard({ iv, onClose, utts, compact }) {
         <div className={'reply-sec' + (replyOpen ? ' open' : '')}>
           <div className="rs-head" onClick={toggleReply}>
             <span className="rs-k">{T('replyLbl')}</span>
-            {!replyOpen && <span className="rs-preview">{iv.pending ? T('pendingAnswer') : previewGuide}</span>}
+            {!replyOpen && (explained && !iv.pending
+              ? <span className="rs-preview explained"><Furigana text={explained.src} ruby={explained.ruby} /><span className="rs-meaning">{explained.meaning}</span></span>
+              : <span className="rs-preview">{iv.pending ? T('pendingAnswer') : previewGuide}</span>)}
             <span className="chev">{replyOpen ? '▴' : '▾'}</span>
           </div>
           {replyOpen && (iv.pending ? (

@@ -47,7 +47,7 @@ class BoundaryTests(unittest.TestCase):
     def test_no_prompt_judges_emotion(self):
         words = re.compile(r"emotion|sentiment|\bmood\b|\bfeelings?\b|情绪|情緒|感情|気持ち|心情", re.IGNORECASE)
         for name in ("app/localization.py", "app/pipeline.py", "app/engine/reasoning.py", "app/engine/rules.py",
-                     "app/memory.py", "app/context/profile.py", "app/server.py", "app/llm.py"):
+                     "app/memory.py", "app/context/profile.py", "app/server.py", "app/llm.py", "app/explain.py"):
             self.assertIsNone(words.search((ROOT / name).read_text(encoding="utf-8")), name)
 
 

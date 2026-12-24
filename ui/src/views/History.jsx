@@ -432,7 +432,7 @@ export default function History({ onRenamed, mode, histTick, openId, onOpened, o
                 <div className="card" style={{ padding: '12px 16px', marginBottom: 4 }}>
                   {summary.map((s, i) => (
                     <div className="ref-point" key={i}>
-                      <span className="txt">{pickText(s, cardLang)}</span>
+                      <span className="txt">{pickText(s, cardLang)}{s.native ? <span className="native">{s.native}</span> : null}</span>
                       {s.uid ? <span className="jump" title={T('jumpTo')} onClick={() => jumpTo(s.uid)}>↗</span> : null}
                     </div>
                   ))}
@@ -446,7 +446,7 @@ export default function History({ onRenamed, mode, histTick, openId, onOpened, o
                   {decisions.map((s, i) => (
                     <div className="ref-point" key={i}>
                       <span className="cb">✔</span>
-                      <span className="txt">{pickText(s, cardLang)}</span>
+                      <span className="txt">{pickText(s, cardLang)}{s.native ? <span className="native">{s.native}</span> : null}</span>
                       {s.uid ? <span className="jump" title={T('jumpTo')} onClick={() => jumpTo(s.uid)}>↗</span> : null}
                     </div>
                   ))}
@@ -462,7 +462,7 @@ export default function History({ onRenamed, mode, histTick, openId, onOpened, o
                       <span className="cb">☐</span>
                       <span className="txt">
                         {s.owner ? <span className={'td-owner' + (s.owner === 'me' ? ' me' : '')}>{s.owner === 'me' ? T('me') : s.owner}</span> : null}
-                        {pickText(s, cardLang)}
+                        {pickText(s, cardLang)}{s.native ? <span className="native">{s.native}</span> : null}
                       </span>
                       {s.uid ? <span className="jump" title={T('jumpTo')} onClick={() => jumpTo(s.uid)}>↗</span> : null}
                     </div>
@@ -517,6 +517,7 @@ export default function History({ onRenamed, mode, histTick, openId, onOpened, o
                         {iv.verdict ? <span className="rated" title={iv.verdict === 'good' ? T('ivGood') : T('ivBad')}>{iv.verdict === 'good' ? <IcThumbUp size={12} filled /> : <IcThumbDown size={12} filled />}</span> : null}
                         <span className="chev">{open ? '▴' : '▾'}</span></div>
                       <div className="q" onClick={toggle}>{iv.by_speaker}: {pk.question}</div>
+                      {pk.ask ? <div className="ask-native">{pk.ask}</div> : null}
                       {open && (
                         <div className="iv-detail">
                           {ctxLines.length > 0 && (

@@ -287,6 +287,7 @@ export default function Live({ mode, startedAt, meetingId, ctl, utts, topics, iv
                 <div key={iv.iv_id} className={'mini-iv ' + cls} onClick={() => showIv(iv)} title={T('reopenIv')}>
                   <div className="h">{lbl}{(() => { const u = utts.find((x) => x.uid === iv.uid); return u && u.off != null ? <span className="at">{fmtOff(u.off)}</span> : null })()}<span className="reopen">↗</span></div>
                   <div className="q">{iv.by}: {pick(iv, lang).question}</div>
+                  {iv.ask_native ? <div className="ask-native">{iv.ask_native}</div> : null}
                   {(iv.reply_guide || iv.reply_src) ? <div className="a">→ {(lang === 'src' ? (iv.reply_guide_src || iv.reply_guide) : iv.reply_guide) || iv.reply_src}</div> : null}
                 </div>
               )

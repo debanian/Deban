@@ -1,4 +1,5 @@
 import { CONSENT_STRINGS } from './consentStrings.js'
+import { EXPLAIN_STRINGS } from './explainStrings.js'
 
 let toTraditional = null
 let traditionalLoad = null
@@ -420,7 +421,7 @@ Object.assign(I18N.en, {
   desktopWindowsMicSettings: 'Allow microphone access and desktop app access in Windows Settings, then return and click the button again.',
 })
 
-for (const code of ['zh', 'ja', 'en']) Object.assign(I18N[code], CONSENT_STRINGS[code])
+for (const code of ['zh', 'ja', 'en']) Object.assign(I18N[code], CONSENT_STRINGS[code], EXPLAIN_STRINGS[code])
 I18N['zh-Hant'] = I18N.zh
 
 function systemLang() {
@@ -455,7 +456,7 @@ export function setUiLang(l) {
 syncServerLang(lang)
 export function T(key, ...args) {
   // Written-out Traditional Chinese wins over character conversion.
-  const own = lang === 'zh-Hant' ? CONSENT_STRINGS['zh-Hant'][key] : undefined
+  const own = lang === 'zh-Hant' ? CONSENT_STRINGS['zh-Hant'][key] ?? EXPLAIN_STRINGS['zh-Hant'][key] : undefined
   if (own !== undefined) return typeof own === 'function' ? own(...args) : own
   const v = I18N[lang][key] ?? I18N.zh[key] ?? key
   const text = typeof v === 'function' ? v(...args) : v
