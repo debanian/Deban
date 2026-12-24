@@ -139,6 +139,20 @@ def _remap_json_field(s, umap):
         return s
 
 
+def _remap_sources(text, documents, meetings, utterances):
+    """An alert's sources with this computer's ids. What did not come along keeps
+    its words but points nowhere, never at something else."""
+    try:
+        sources = json.loads(text)
+        materials = [{**m, "id": documents.get(m.get("id"))} for m in sources.get("materials") or []]
+        quotes = [{**u, "uid": utterances.get(u.get("uid")), "mid": meetings.get(u.get("mid"))}
+                  for u in sources.get("utterances") or []]
+        # Marked so that erasing can go by these ids, unlike those left by older imports.
+        return db.to_json({"materials": materials, "utterances": quotes, "renumbered": True})
+    except (ValueError, TypeError, AttributeError):
+        return ""
+
+
 def _insert_row(table, row, drop=("id",)):
     d = {k: v for k, v in row.items() if k not in drop}
     cols = {r[1] for r in db.conn().execute(f"PRAGMA table_info({table})")}
@@ -240,18 +254,21 @@ def import_archive(src: pathlib.Path, restore_voiceprints=False) -> dict:
                     c_uuid[c["uuid"]] = new_id
             ctx_map[c["id"]] = new_id
 
-        have = {m["uuid"] for m in _rows("SELECT uuid FROM meetings") if m.get("uuid")}
+        present = {m["uuid"]: m["id"] for m in _rows("SELECT id, uuid FROM meetings") if m.get("uuid")}
+        have = set(present)
         entries = []
         for n in names:
             if n.startswith("meetings/") and n.endswith(".json"):
                 entries.append(json.loads(z.read(n)))
         entries.sort(key=lambda e: e["meeting"].get("started_at") or 0)
-        mtg_map = {}
+        mtg_map, all_uids = {}, {}
         conn = db.conn()
         for number, e in enumerate(entries, 1):
             m = e["meeting"]
             if m.get("uuid") in have:
                 summary["skipped"] += 1
+                if m.get("uuid") in present:  # so that a follow-up still finds it
+                    mtg_map[m["id"]] = present[m["uuid"]]
                 continue
             try:
               with db.transaction():
@@ -266,6 +283,7 @@ def import_archive(src: pathlib.Path, restore_voiceprints=False) -> dict:
                     r["meeting_id"] = new_mid; r["speaker_id"] = spk(u["speaker_id"])
                     umap[u["id"]] = _insert_row("utterances", r)
                 summary["utterances"] += len(umap)
+                all_uids.update(umap)
                 for k in ("summary", "todos", "decisions"):
                     if m.get(k):
                         conn.execute(f"UPDATE meetings SET {k}=? WHERE id=?", (_remap_json_field(m[k], umap), new_mid))
@@ -276,9 +294,11 @@ def import_archive(src: pathlib.Path, restore_voiceprints=False) -> dict:
                 for it in e.get("interventions", []):
                     r = {k: v for k, v in it.items() if k != "id"}; r["meeting_id"] = new_mid
                     r["utterance_id"] = umap.get(it.get("utterance_id"))
-                    for k in ("sources", "context", "context_src", "facts"):
+                    for k in ("context", "context_src", "facts"):
                         if r.get(k):
                             r[k] = _remap_json_field(r[k], umap) if k != "facts" else "[]"
+                    if r.get("sources"):
+                        r["sources"] = _remap_sources(r["sources"], ctx_map, mtg_map, all_uids)
                     _insert_row("interventions", r)
                 for nm in e.get("near_misses", []):
                     r = {k: v for k, v in nm.items() if k != "id"}; r["meeting_id"] = new_mid
