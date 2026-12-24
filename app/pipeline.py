@@ -14,9 +14,10 @@ from .asr import ASR, GREETING_RE as _GREETING_RE, STOCK_RE as _STOCK_RE
 from .audio.base import SAMPLE_RATE
 from .context import glossary
 from .engine.rules import RuleEngine
-from .engine.reasoning import ReasoningEngine, out_name, tr_name
+from .engine.reasoning import ReasoningEngine, alerts_wanted, out_name, tr_name
 from .events import bus
 from .llm import LLM
+from .logging_setup import describe
 from .recorder import Recorder
 from .speakers import SpeakerStore, SELF, SPK_MIN_DUR
 
@@ -468,8 +469,8 @@ class Pipeline:
                 self._native_record_anchor = time.monotonic()
                 self._native_record_offset = 0
                 self._native_record_samples = {"sys": 0, "mic": 0}
-        log.info("meeting %s started: participants=%s unknown=%s cap=%s locked=%s role=%s",
-                 self.meeting_id, participants, unknown, self.cur_max_spk, self.roster_locked, role)
+        log.info("meeting %s started: participants=%s unknown=%s cap=%s locked=%s",
+                 self.meeting_id, participants, unknown, self.cur_max_spk, self.roster_locked)
         self._pub_state()
         bus.publish({"type": "reset"}, store=False)
         return self.meeting_id
@@ -600,7 +601,7 @@ class Pipeline:
             if idle_now:
                 self.speakers.purge_unnamed()
             bus.publish({"type": "meeting_done", "meeting_id": mid, "title": title}, store=False)
-            log.info("meeting %s archived: %s", mid, title)
+            log.info("meeting %s archived", mid)
         except Exception:
             log.exception("archive failed for meeting %s", mid)
             db.execute("""UPDATE meetings SET status='done', ended_at=COALESCE(ended_at, ?)
@@ -764,7 +765,7 @@ class Pipeline:
         bus.publish({"type": "speaker_merge", "from": member_id, "to": new_sid,
                      "name": new_name, "named": False})
         bus.publish({"type": "roster"}, store=False)
-        log.info("detached %d utterances: %s -> %s (this meeting)", len(rows), old_name, new_name)
+        log.info("detached %d utterances: speaker %s -> %s (this meeting)", len(rows), member_id, new_sid)
         return {"ok": True, "id": new_sid, "name": new_name, "moved": len(rows)}
 
     def reassign_speaker(self, old_spk, new_spk):
@@ -795,7 +796,7 @@ class Pipeline:
         bus.publish({"type": "speaker_merge", "from": old_spk, "to": new_spk,
                      "name": new_name})
         bus.publish({"type": "roster"}, store=False)
-        log.info("reassigned %d utterances: %s -> %s (this meeting)", moved, old_name, new_name)
+        log.info("reassigned %d utterances: speaker %s -> %s (this meeting)", moved, old_spk, new_spk)
         return {"ok": True, "moved": moved, "name": new_name}
 
     def spk_suggest_decision(self, spk, member, accept):
@@ -945,11 +946,10 @@ class Pipeline:
             if terms:
                 self.meeting_terms = terms
                 self.asr.set_glossary(glossary.load() + terms)
-                log.info("meeting terms extracted: %s", ", ".join(terms[:10]) + ("..." if len(terms) > 10 else ""))
+                log.info("meeting terms extracted: %d", len(terms))
             if rules:
                 self.meeting_rules = rules[:8]
-                log.info("meeting alert rules: %s", "; ".join(
-                    f"{r['desc']} [{','.join(r['keywords'])}]" for r in self.meeting_rules))
+                log.info("meeting alert rules: %d", len(self.meeting_rules))
 
     def _refine_topics(self, mid):
         if not self.llm.available:
@@ -1187,7 +1187,8 @@ class Pipeline:
         if channel == "mic":
             conf = getattr(self.asr, "last_conf", None) or {}
             if conf.get("no_speech", 0) > MIC_NO_SPEECH_MAX or conf.get("logprob", 0) < MIC_LOGPROB_MIN:
-                log.info("mic segment dropped: low ASR confidence %s %r", conf, text[:20])
+                log.info("mic segment dropped: low ASR confidence no_speech=%.2f logprob=%.2f chars=%d",
+                         conf.get("no_speech", 0), conf.get("logprob", 0), len(text))
                 return
             import difflib
             now_ts = started_at.timestamp()
@@ -1199,11 +1200,12 @@ class Pipeline:
         plain = re.sub(r"[\s、。，,.!?！？~ー〜…・]", "", text)
         if channel != "mic" and self.meeting_started and started_at.timestamp() - self.meeting_started > GREETING_GRACE_SEC \
                 and _GREETING_RE.match(plain):
-            log.info("greeting dropped as hallucination (%.0fs into meeting): %r", started_at.timestamp() - self.meeting_started, text)
+            log.info("greeting dropped as hallucination (%.0fs into meeting, %d chars)",
+                     started_at.timestamp() - self.meeting_started, len(text))
             return
         if len(plain) <= 2 or (dur < FILLER_MAX_DUR and FILLER_RE.match(text)) \
                 or (len(plain) <= HIRA_ONLY_MAX and re.fullmatch(r"[\u3041-\u3096ー]+", plain)):
-            log.debug("filler dropped: %r (%.1fs)", text, dur)
+            log.debug("filler dropped (%d chars, %.1fs)", len(text), dur)
             return
         if mic_emb is not None:
             self.speakers.learn_self(mic_emb, dur)
@@ -1266,9 +1268,9 @@ class Pipeline:
                     feats["name_hit"] = False
                 cand, why = self.rules.candidate(feats)
                 _c = getattr(self.asr, "last_conf", None) or {}
-                log.info("utt #%s %s: %s | name=%s fuzzy=%s q=%s kw=%s problem=%s invite=%s ns=%.2f lp=%.2f",
-                         uid, self.disp(spk), wtext[-60:], int(feats["name_hit"]), feats.get("name_fuzzy") or "-",
-                         int(feats["question"]), feats["keywords"][:2], int(bool(feats.get("problem"))), int(feats["invite"]),
+                log.info("utt #%s speaker=%s chars=%d | name=%s fuzzy=%d q=%s kw=%d problem=%s invite=%s ns=%.2f lp=%.2f",
+                         uid, spk, len(wtext), int(feats["name_hit"]), int(bool(feats.get("name_fuzzy"))),
+                         int(feats["question"]), len(feats["keywords"]), int(bool(feats.get("problem"))), int(feats["invite"]),
                          _c.get("no_speech", 0.0), _c.get("logprob", 0.0))
                 bus.publish({"type": "debug", "kind": "utt", "at": time.time(), "uid": uid, "by": self.disp(spk), "text": wtext[-80:],
                              "name": bool(feats["name_hit"]), "fuzzy": feats.get("name_fuzzy") or "", "q": bool(feats["question"]),
@@ -1301,8 +1303,8 @@ class Pipeline:
                 if not cand and scan_iv > 0 and self.scan_pending >= 3 \
                         and time.time() - self.last_engine_at >= scan_iv:
                     cand, why = True, "scan"
-                if cand:
-                    log.info("candidate lane=%s: %s", why, wtext[:60])
+                if cand and alerts_wanted():
+                    log.info("candidate lane=%s: utt #%s, %d chars", why, uid, len(wtext))
                     bus.publish({"type": "debug", "kind": "candidate", "at": time.time(), "uid": uid, "lane": why, "text": wtext[-80:]}, store=False)
                     self.last_engine_at = time.time()
                     self.scan_pending = 0
@@ -1322,7 +1324,7 @@ class Pipeline:
                 self.recent = [x for x in self.recent if x["uid"] != e["uid"]]
                 self.topic_buffer = [x for x in self.topic_buffer if x["uid"] != e["uid"]]
             bus.publish({"type": "utterance_delete", "uid": e["uid"]})
-            log.info("late echo removed: self #%s %r ≈ %s #%s", e["uid"], e["text"][:20], self.disp(entry["spk"]), entry["uid"])
+            log.info("late echo removed: self #%s matches speaker %s #%s", e["uid"], entry["spk"], entry["uid"])
 
     def inject_self_utterance(self, text):
         mid = self.meeting_id
@@ -1405,7 +1407,7 @@ class Pipeline:
                     recent_pairs.append((entry["text"], zh))
                     del recent_pairs[:-8]
                 except Exception as e:
-                    log.warning("translate failed for #%s: %s", uid, e)
+                    log.warning("translate failed for #%s: %s", uid, describe(e))
                     zh = ""
             entry["zh"] = zh
             if zh:
@@ -1446,7 +1448,7 @@ class Pipeline:
                 if pre and not ev:
                     bus.publish({"type": "intervention_cancel", "uid": uid, "reason": "none"}, store=False)
             except Exception as e:
-                log.error("engine failed (lane=%s): %s", why, str(e)[:200])
+                log.error("engine failed (lane=%s): %s", why, describe(e))
                 if pre:
                     bus.publish({"type": "intervention_cancel", "uid": uid, "reason": "error"}, store=False)
 
@@ -1456,7 +1458,7 @@ class Pipeline:
             if replies and mid == self.meeting_id:
                 bus.publish({"type": "intervention_update", "iv_id": iv_id, "uid": uid, "replies": replies})
         except Exception as e:
-            log.warning("expand stances failed for #%s: %s", iv_id, str(e)[:120])
+            log.warning("expand stances failed for #%s: %s", iv_id, describe(e))
 
     def _summary_worker(self):
         while True:
@@ -1538,7 +1540,7 @@ class Pipeline:
                 db.execute("DELETE FROM utterances WHERE id=?", (nid,))
                 meetings.drop_empty_anon_label(mid, ent.get("spk"), store=self.speakers)
                 bus.publish({"type": "utterance_delete", "uid": nid})
-                log.info("noise utterance #%s removed by context check: %r", nid, ent["text"])
+                log.info("noise utterance #%s removed by context check (%d chars)", nid, len(ent["text"] or ""))
             except Exception:
                 continue
         applied = []

@@ -7,6 +7,7 @@ import hashlib
 import json
 
 from . import APP_VERSION, config
+from .logging_setup import describe
 
 log = logging.getLogger("models")
 
@@ -157,9 +158,9 @@ def ensure(repo, force=False):
                     _progress(key, finished=True)
             (d / ".complete").write_text(json.dumps({"version": APP_VERSION, "sha256": hashes}, sort_keys=True))
             _publish(error="")
-            log.info("models: %s ready at %s", repo, d)
+            log.info("models: %s ready", repo)
             return d
         except Exception as e:
             _publish(error=f"{repo}: {str(e)[:120]}")
-            log.warning("models: %s download failed (%s)", repo, e)
+            log.warning("models: %s download failed (%s)", repo, describe(e))
             raise

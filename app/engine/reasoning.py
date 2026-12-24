@@ -16,6 +16,24 @@ OUT_NAMES = {"zh": "Simplified Chinese", "zh-Hant": "Traditional Chinese", "ja":
 SRC_NAMES = {"ja": "Japanese", "zh": "Chinese", "en": "English"}
 
 
+ALERT_TYPES = ("respond", "consider", "contribute", "ask")
+
+
+def alerts_wanted():
+    """False when no alert could be shown, so there is nothing to ask a model."""
+    return bool(config.get("alerts_enabled")) and any(config.get(f"alert_{t}") for t in ALERT_TYPES)
+
+
+KNOWN_TYPES = {"RESPOND", "CONSIDER", "CONTRIBUTE", "ASK", "NONE"}
+KNOWN_SITUATIONS = {"agenda", "report", "problem", "question", "other", ""}
+
+
+def _for_log(value, known):
+    """A model's field is only logged when it is one of the values we asked for."""
+    value = str(value or "")
+    return value if value in known else "unexpected"
+
+
 def src_name():
     code = str(config.get("src_lang") or "ja")
     return SRC_NAMES.get(code, code)
@@ -181,6 +199,8 @@ class ReasoningEngine:
 
     def evaluate(self, meeting_id, utterance_id, trigger_text, trigger_spk,
                  transcript_tail, topics_tail, rules=None, lane=""):
+        if not alerts_wanted():
+            return None
         t0 = time.time()
         prompt = self.build_user_prompt(
             meeting_id, trigger_text, trigger_spk, transcript_tail, topics_tail)
@@ -198,7 +218,8 @@ class ReasoningEngine:
         src = src_name()
         data = self.llm.chat_json(localization.localized_prompt("opportunity", _system_prompt(src), src=src), prompt, max_tokens=700, timeout=20.0, role="opportunity")
         if data and ("type" not in data or "confidence" not in data):
-            log.warning("engine: reply without verdict (lane=%s): %s — retrying", lane, json.dumps(data, ensure_ascii=False)[:200])
+            log.warning("engine: reply without verdict (lane=%s, %d fields) — retrying", lane,
+                        len(data) if isinstance(data, (dict, list)) else 0)
             data = self.llm.chat_json(localization.localized_prompt("opportunity", _system_prompt(src), src=src), prompt, max_tokens=700, timeout=20.0, role="opportunity")
         if not data:
             return None
@@ -234,19 +255,22 @@ class ReasoningEngine:
                     data["question"] = trigger_text
                 log.info("engine: lane=name_fuzzy llm=NONE but question addressed to a near-homophone → CONSIDER")
         if lane in ("topic_keyword", "problem") and typ == "CONTRIBUTE" and str(data.get("situation", "")).lower() in ("agenda", "report"):
-            log.info("engine: lane=%s llm=CONTRIBUTE situation=%s → agenda/report mention, dropped", lane, data.get("situation"))
+            log.info("engine: lane=%s llm=CONTRIBUTE situation=%s → agenda/report mention, dropped", lane,
+                     _for_log(str(data.get("situation", "")).lower(), KNOWN_SITUATIONS))
             drop = ("agenda_report", str(data.get("situation", "")))
             typ = "NONE"
         if lane in ("topic_keyword", "problem") and typ in ("RESPOND", "CONSIDER"):
             if str(data.get("situation", "")).lower() == "problem":
                 typ = "CONSIDER"
-                log.info("engine: lane=topic_keyword llm=%s situation=problem → CONSIDER", typ0)
+                log.info("engine: lane=topic_keyword llm=%s situation=problem → CONSIDER", _for_log(typ0, KNOWN_TYPES))
             elif self.lane_bias.get(lane, 0) >= self.RELAX_BIAS and conf >= self.RELAX_CONF:
                 typ = "CONSIDER"
                 log.info("engine: lane=%s llm=%s situation=%s conf=%.2f → kept by feedback (bias %+d)",
-                         lane, typ0, data.get("situation"), conf, self.lane_bias.get(lane, 0))
+                         lane, _for_log(typ0, KNOWN_TYPES), _for_log(str(data.get("situation", "")).lower(), KNOWN_SITUATIONS),
+                         conf, self.lane_bias.get(lane, 0))
             else:
-                log.info("engine: lane=topic_keyword llm=%s situation=%s → not about the user, dropped", typ, data.get("situation"))
+                log.info("engine: lane=topic_keyword llm=%s situation=%s → not about the user, dropped",
+                         _for_log(typ, KNOWN_TYPES), _for_log(str(data.get("situation", "")).lower(), KNOWN_SITUATIONS))
                 drop = ("not_about_user", str(data.get("situation", "")))
                 typ = "NONE"
         by = str(data.get("by") or self.disp(trigger_spk))
@@ -268,11 +292,11 @@ class ReasoningEngine:
         if typ in ("RESPOND", "CONSIDER", "CONTRIBUTE", "ASK") and (
                 not config.get("alerts_enabled") or not config.get(f"alert_{typ.lower()}")):
             _dbg("NONE", "disabled in settings")
-            log.info("engine: lane=%s llm=%s → %s alerts are turned off in settings", lane, typ0, typ)
+            log.info("engine: lane=%s llm=%s → %s alerts are turned off in settings", lane, _for_log(typ0, KNOWN_TYPES), typ)
             return None
         if typ not in ("RESPOND", "CONSIDER", "CONTRIBUTE", "ASK"):
             _dbg("NONE", "threshold / lane rule")
-            log.info("engine: lane=%s llm=%s conf=%.2f → no alert", lane, typ0, conf)
+            log.info("engine: lane=%s llm=%s conf=%.2f → no alert", lane, _for_log(typ0, KNOWN_TYPES), conf)
             if typ0 in ("RESPOND", "CONSIDER") or lane in ("name", "user_rule"):
                 r, d = drop or ("llm_none", "")
                 self._log_near_miss(meeting_id, utterance_id, trigger_text, trigger_spk,
@@ -288,7 +312,7 @@ class ReasoningEngine:
             return None
         question = str(data.get("question", ""))
         if lane != "name" and self._dedup(question, by, utterance_id):
-            log.info("suppressed duplicate intervention: %s", question[:40])
+            log.info("suppressed duplicate intervention for utt #%s", utterance_id)
             _dbg("NONE", "duplicate")
             self._log_near_miss(meeting_id, utterance_id, trigger_text, trigger_spk, lane, typ0, conf, why,
                                 reason="duplicate")

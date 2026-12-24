@@ -5,6 +5,7 @@ import threading
 import time
 import numpy as np
 from .base import AudioSource, SAMPLE_RATE
+from ..logging_setup import describe
 log = logging.getLogger('audio.windows')
 BLOCK = 1600
 BUFFER_FRAMES = SAMPLE_RATE // 2
@@ -146,7 +147,7 @@ class WindowsAudioSource(AudioSource):
                 log.info('Windows default microphone changed; switching')
             elif stream:
                 if not stream.delivered and (not self._mic_warned):
-                    log.warning('Windows microphone could not be opened; retrying: %s', stream.error)
+                    log.warning('Windows microphone could not be opened; retrying: %s', describe(stream.error))
                     self._mic_warned = True
                 if now < self._mic_retry_at:
                     return
@@ -155,7 +156,7 @@ class WindowsAudioSource(AudioSource):
             self._mic_retry_at = now + MIC_RETRY_SEC
         except Exception as e:
             if not self._mic_warned:
-                log.warning('Windows microphone is unavailable; continuing without it: %s', e)
+                log.warning('Windows microphone is unavailable; continuing without it: %s', describe(e))
                 self._mic_warned = True
 
     def _check(self):
@@ -170,7 +171,7 @@ class WindowsAudioSource(AudioSource):
         try:
             speaker = sc.default_speaker()
         except Exception as e:
-            log.warning('Windows default speaker is unavailable: %s', e)
+            log.warning('Windows default speaker is unavailable: %s', describe(e))
             return False
         if speaker.id != loop.device_id:
             log.info('Windows default speaker changed; switching system audio')
@@ -178,7 +179,7 @@ class WindowsAudioSource(AudioSource):
             try:
                 self._open_loopback(sc, speaker)
             except Exception as e:
-                log.warning('Windows system audio is unavailable: %s', e)
+                log.warning('Windows system audio is unavailable: %s', describe(e))
                 return False
         self._sync_mic(sc, now)
         return True

@@ -170,7 +170,7 @@ export default function Settings({ mode, llmOn }) {
         {version && <div className="about-version">{T('aboutVersion')}: {version}</div>}
         <div className="about-links">
           <a href="https://deban.app" target={window.__DEBAN_DESKTOP__ ? undefined : '_blank'} rel="noopener noreferrer">{T('aboutWebsite')}</a>
-          <a href="https://github.com/YangXingchao/Deban" target={window.__DEBAN_DESKTOP__ ? undefined : '_blank'} rel="noopener noreferrer">GitHub</a>
+          <a href="https://github.com/debanian/Deban" target={window.__DEBAN_DESKTOP__ ? undefined : '_blank'} rel="noopener noreferrer">GitHub</a>
         </div>
       </div>
       </>
