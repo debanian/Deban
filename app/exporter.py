@@ -248,7 +248,7 @@ def import_archive(src: pathlib.Path, restore_voiceprints=False) -> dict:
         entries.sort(key=lambda e: e["meeting"].get("started_at") or 0)
         mtg_map = {}
         conn = db.conn()
-        for e in entries:
+        for number, e in enumerate(entries, 1):
             m = e["meeting"]
             if m.get("uuid") in have:
                 summary["skipped"] += 1
@@ -327,7 +327,7 @@ def import_archive(src: pathlib.Path, restore_voiceprints=False) -> dict:
               have.add(m.get("uuid"))
               summary["meetings"] += 1
             except Exception as ex:
-                log.exception("import: meeting %s failed", m.get("title"))
+                log.exception("import: meeting %d of %d failed", number, len(entries))
                 summary["errors"].append(f"{m.get('title') or m.get('uuid')}: {ex}")
         try:
             _restore_config(z, names)
