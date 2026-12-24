@@ -11,6 +11,7 @@
 - When every alert type is turned off, nothing is sent to the AI provider to judge alerts.
 - Telemetry of the bundled Hugging Face library is turned off.
 - When the interface language differs from the meeting language, alerts say in your language what is being asked, suggested replies show their meaning (with checked furigana for Japanese), and meeting summaries include your language. These are model-written; check them before relying on them.
+- The status shown during a meeting now reads “In meeting” (会议中, 会議中) instead of wording that suggested people were being monitored.
 
 ## 1.0.2
 
