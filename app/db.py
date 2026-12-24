@@ -4,6 +4,7 @@ import sqlite3
 import threading
 import time
 
+from . import config
 from .config import DATA_DIR
 
 _lock = threading.RLock()
@@ -207,6 +208,9 @@ def conn():
     global _conn
     with _lock:
         if _conn is None:
+            # Settings first: they tell an upgrade from a new installation by
+            # whether a database already exists.
+            config.load()
             path = DATA_DIR / "database.sqlite"
             _conn = sqlite3.connect(path, check_same_thread=False)
             _conn.row_factory = sqlite3.Row

@@ -223,14 +223,14 @@ except exporter.ImportError_ as e:
 
 
 class ConfigTests(unittest.TestCase):
-    def test_new_install_defaults_to_recording_and_alerts_enabled(self):
+    def test_new_install_defaults_to_no_recording_and_alerts_enabled(self):
         with tempfile.TemporaryDirectory() as d:
             out = run("""
 import json
 from app import config
 print(json.dumps({"record": config.get("record_audio"), "alerts": config.get("alerts_enabled")}))
 """, pathlib.Path(d))
-            self.assertTrue(out["record"])
+            self.assertFalse(out["record"])
             self.assertTrue(out["alerts"])
 
     def test_traditional_chinese_is_a_valid_output_language(self):

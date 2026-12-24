@@ -1,0 +1,82 @@
+// Run with `node --test tests/ui_consent.test.mjs` (also run by test_ui_consent.py).
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { confirmBeforeStart, aiNotice, voiceprintChoice } from '../ui/src/consentFlow.js'
+import { CONSENT_STRINGS } from '../ui/src/consentStrings.js'
+
+const AI = { name: 'OpenAI', provider: 'openai', base_url: 'https://api.openai.com/v1' }
+
+function io(state, answers) {
+  const log = []
+  return {
+    log,
+    api: async () => state,
+    post: async (path, body) => { log.push(['post', path, body]); return {} },
+    ask: async (kind) => { log.push(['ask', kind]); return answers[kind] ?? null },
+  }
+}
+
+const fresh = { recording_notice: true, voiceprint: 'undecided', ai: AI }
+const yes = { ok: true }
+const no = { ok: false }
+
+test('all three are shown, the recording confirmation last', async () => {
+  const it = io(fresh, { ai: yes, voiceprint: yes, recording: yes })
+  assert.equal(await confirmBeforeStart(it), true)
+  assert.deepEqual(it.log.filter((e) => e[0] === 'ask').map((e) => e[1]), ['ai', 'voiceprint', 'recording'])
+})
+
+test('cancelling or dismissing the recording confirmation starts nothing and remembers nothing', async () => {
+  for (const answer of [{ ok: false, checked: true }, null]) {
+    const it = io({ recording_notice: true, voiceprint: 'granted', ai: null }, { recording: answer })
+    assert.equal(await confirmBeforeStart(it), false)
+    assert.deepEqual(it.log, [['ask', 'recording']])
+  }
+})
+
+test('dismissing an earlier dialog also starts nothing', async () => {
+  for (const answers of [{}, { ai: yes }]) {
+    const it = io(fresh, answers)
+    assert.equal(await confirmBeforeStart(it), false)
+    assert.ok(!it.log.some((e) => e[1] === 'recording'))
+  }
+})
+
+test('saying no to voiceprints or to sending still allows the meeting', async () => {
+  const it = io(fresh, { ai: no, voiceprint: no, recording: yes })
+  assert.equal(await confirmBeforeStart(it), true)
+  assert.deepEqual(it.log.filter((e) => e[0] === 'post'), [['post', '/consent', { voiceprint: false }]])
+})
+
+test('do not remind me again is saved only with a confirmation', async () => {
+  const it = io({ recording_notice: true, voiceprint: 'declined', ai: null }, { recording: { ok: true, checked: true } })
+  assert.equal(await confirmBeforeStart(it), true)
+  assert.deepEqual(it.log.at(-1), ['post', '/consent', { recording_notice: false }])
+})
+
+test('once answered nothing is asked, and no state means no start', async () => {
+  const done = io({ recording_notice: false, voiceprint: 'declined', ai: null }, {})
+  assert.equal(await confirmBeforeStart(done), true)
+  assert.deepEqual(done.log, [])
+  assert.equal(await confirmBeforeStart(io(null, {})), false)
+})
+
+test('a choice that cannot be saved does not count', async () => {
+  const failing = { ask: async () => yes, post: async () => null }
+  assert.equal(await aiNotice(failing, AI), null)
+  assert.equal(await voiceprintChoice(failing), null)
+})
+
+test('every text exists in the four interface languages', () => {
+  const keys = Object.keys(CONSENT_STRINGS.en).sort()
+  for (const lang of ['ja', 'zh', 'zh-Hant']) {
+    assert.deepEqual(Object.keys(CONSENT_STRINGS[lang]).sort(), keys, lang)
+    for (const key of keys) assert.equal(typeof CONSENT_STRINGS[lang][key], typeof CONSENT_STRINGS.en[key], `${lang}.${key}`)
+  }
+  for (const lang of Object.keys(CONSENT_STRINGS)) {
+    assert.match(CONSENT_STRINGS[lang].consentAiBody('ACME'), /ACME/, `${lang} names the provider`)
+  }
+  // Taiwan wording, not converted Simplified Chinese.
+  const hant = Object.values(CONSENT_STRINGS['zh-Hant']).map((v) => typeof v === 'function' ? v('x', 'y', 'z') : v).join('')
+  assert.doesNotMatch(hant, /数据|數據|默认|默認|软件|网络/)
+})

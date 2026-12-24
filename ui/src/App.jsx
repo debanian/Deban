@@ -3,6 +3,7 @@ import { isImeKey } from './keyboard.js'
 import { T, onLangChange } from './i18n.js'
 import { api, post } from './api.js'
 import { prepareCapture } from './capture.js'
+import { confirmBeforeStart, aiNotice } from './consent.js'
 import Live from './views/Live.jsx'
 import History from './views/History.jsx'
 import Library from './views/Library.jsx'
@@ -58,6 +59,10 @@ export default function App() {
   useEffect(() => {
     if (window.__DEBAN_DESKTOP__ === true) api('/desktop/onboarding').then(value => setDesktopOnboarding(!value?.completed))
   }, [])
+  const [aiPending, setAiPending] = useState(false)
+  const showAiNotice = () => api('/consent', { quiet: true }).then((state) => { if (state?.ai) return aiNotice(state.ai) })
+  // A connection saved before this notice existed: show it once the app is open.
+  useEffect(() => { if (desktopOnboarding === false) showAiNotice() }, [desktopOnboarding])
   const [view, setView] = useState('live')
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [bootError, setBootError] = useState(null)
@@ -148,6 +153,7 @@ export default function App() {
           if ('started_at' in ev) setStartedAt(ev.started_at || null)
           if ('title' in ev) setLiveTitle(ev.title || '')
           if ('llm_on' in ev) setLlmOn(ev.llm_on !== false)
+          if ('ai_notice_pending' in ev) setAiPending(!!ev.ai_notice_pending)
           if ('ready' in ev) setReady(ev.ready !== false && !ev.asr_loading)
           if (ev.boot_error) setBootError(ev.boot_error)
           if ('asr_error' in ev) setAsrError(ev.asr_error || '')
@@ -269,6 +275,8 @@ export default function App() {
       setStarting(true)
       let candidate
       try {
+        // Nothing is captured, not even a browser share prompt, before this.
+        if (!await confirmBeforeStart()) return
         candidate = window.__DEBAN_DESKTOP__ === true
           ? { enableMic: async () => {}, disableMic: () => {}, close: () => {},
               start: () => ({ enableMic: async () => {}, disableMic: () => {}, close: () => {}, stop: async () => {} }) }
@@ -279,7 +287,7 @@ export default function App() {
             if (capture.current) void post('/meeting/mic', { on: false })
           })
         }
-        const result = await post('/meeting/start', opts)
+        const result = await post('/meeting/start', { ...opts, consent: true })
         if (!result?.meeting_id) {
           candidate.close()
           if (result?.error === 'not_ready') setReady(false)
@@ -423,8 +431,11 @@ export default function App() {
           {asrError && <div className="live-notice">{T('modelFailed')}
             {' '}<button onClick={async () => { setAsrError(''); await post('/models/prepare', {}) }}>{T('fatalRetry')}</button>
           </div>}
+          {aiPending && <div className="live-notice">{T('aiNoticePending')}
+            {' '}<button onClick={showAiNotice}>{T('aiNoticeShow')}</button>
+          </div>}
           {view === 'live' && (
-            <Live mode={mode} startedAt={startedAt} meetingId={meetingId} ctl={ctl} utts={utts}
+            <Live aiPending={aiPending} mode={mode} startedAt={startedAt} meetingId={meetingId} ctl={ctl} utts={utts}
                   rosterTick={rosterTick} micOn={micOn} autoEnd={autoEnd} rosterLocked={rosterLocked} suggests={suggests} llmOn={llmOn}
                   topics={topics} ivs={ivs} onRenamed={onRenamed}
                   goHistory={(id) => { setHistOpenId(typeof id === 'number' ? id : null); setView('history') }}
