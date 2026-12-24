@@ -15,7 +15,7 @@ from fastapi.responses import HTMLResponse, StreamingResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, SecretStr
 
-from . import APP_NAME, APP_VERSION, config, consent, db, meetings, trash, localization
+from . import APP_NAME, APP_VERSION, config, consent, db, erased_files, meetings, trash, localization
 from .context import files as ctx_files, glossary, profile
 from .events import bus
 from .llm import LLMUnavailable
@@ -937,6 +937,26 @@ def trash_list():
     return trash.list_items()
 
 
+# Files of erased items that are still there. Declared before the /{tid} routes.
+@app.get("/api/trash/undeleted")
+def undeleted_files():
+    return {"files": erased_files.listing()}
+
+
+@app.post("/api/trash/undeleted/retry")
+def undeleted_files_retry():
+    files = trash.retry_undeleted()
+    pipeline._pub_state()
+    return {"files": files}
+
+
+@app.delete("/api/trash/undeleted")
+def undeleted_files_dismiss():
+    erased_files.dismiss()
+    pipeline._pub_state()
+    return {"files": []}
+
+
 @app.post("/api/trash/{tid}/restore")
 def trash_restore(tid: int):
     return trash.restore(tid, store=pipeline.speakers)
@@ -946,12 +966,18 @@ def trash_restore(tid: int):
 def trash_purge_kind(kind: str):
     if kind not in ("meeting", "context", "speaker"):
         return {"error": "bad kind"}
-    return {"ok": True, "purged": trash.purge_kind(kind, store=pipeline.speakers)}
+    undeleted = []
+    purged = trash.purge_kind(kind, store=pipeline.speakers, undeleted=undeleted)
+    pipeline._pub_state()
+    return {"ok": True, "purged": purged, "undeleted": undeleted}
 
 
 @app.delete("/api/trash/{tid}")
 def trash_purge(tid: int):
-    return {"ok": trash.purge_one(tid, store=pipeline.speakers)}
+    undeleted = []
+    ok = trash.purge_one(tid, store=pipeline.speakers, undeleted=undeleted)
+    pipeline._pub_state()
+    return {"ok": ok, "undeleted": undeleted}
 
 
 @app.get("/api/meeting/{mid}/participants")

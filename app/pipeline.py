@@ -9,7 +9,7 @@ import time
 
 import numpy as np
 
-from . import config, consent, db, erase, explain, localization, meetings
+from . import config, consent, db, erase, erased_files, explain, localization, meetings
 from .asr import ASR, GREETING_RE as _GREETING_RE, STOCK_RE as _STOCK_RE
 from .audio.base import SAMPLE_RATE
 from .context import glossary
@@ -239,8 +239,10 @@ class Pipeline:
         from . import trash
         while self.state != "idle" or self.archiving_ids:
             time.sleep(wait)
+        trash.retry_undeleted()  # a file that was open last time
         trash.purge_expired(store=self.speakers)  # rewrites the index only if it erased
         db.finish_scrub()
+        self._pub_state()
 
     def _boot(self):
         orphans = []
@@ -415,6 +417,7 @@ class Pipeline:
                 "ai_notice_pending": self.llm.notice_pending,
                 "ready": self.can_record, "asr_loading": self.asr_loading, "asr_error": self.asr_error,
                 "boot_error": self.boot_error, "llm_on": self.llm.available, "tidying": self.tidying,
+                "undeleted": erased_files.count(),
                 "started_at": self.meeting_started,
                 "title": self.live_title(),
                 "translate": self.cur_translate, "mic": self.cur_mic,
@@ -887,6 +890,7 @@ class Pipeline:
     def _pub_state(self):
         bus.publish({"type": "state", "mode": self.state, "ready": self.can_record, "asr_loading": self.asr_loading, "asr_error": self.asr_error,
                      "boot_error": self.boot_error, "tidying": self.tidying,
+                     "undeleted": erased_files.count(),
                      "meeting_id": self.meeting_id, "llm_on": self.llm.available,
                      "ai_notice_pending": self.llm.notice_pending,
                      "translate": self.cur_translate, "mic": self.cur_mic,

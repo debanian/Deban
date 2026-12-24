@@ -13,6 +13,7 @@
 - Erasing from Recently deleted now overwrites the data in the database file and also removes what follow-up meetings carried over, quoted excerpts and saved meeting briefs. A brief that another meeting also uses is kept. The first start of this version clears what earlier erasing left behind, where that can be told for certain, and rewrites the database, which can take a few minutes with a lot of history. Imported meetings now point at the right documents and meetings in their sources.
 - Meetings erased for good before the upgrade may have left their automatically saved meeting brief (named 会议简介 with date and time) in the document library. Deban cannot tell for certain which briefs those are, so it keeps them; delete them yourself.
 - Erasing a document no longer deletes the file of the same document uploaded again, and restoring a meeting brings back your commitments and missed alerts.
+- Erasing now deletes recordings and document files in the current data folder only, also after the folder has been copied or moved. Before, it deleted them where they were first saved. If a file cannot be deleted, is outside the data folder or cannot be found, Deban says which one.
 - Nothing is sent to an AI provider before you have read the notice, including the check at start-up and “Test connection”.
 - The speaker recognition model is downloaded only after you agree to speaker recognition.
 - The AI notice also names the file names or titles of selected documents and what is taken from earlier meetings.
