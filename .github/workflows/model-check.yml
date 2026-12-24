@@ -1,0 +1,33 @@
+name: Model download check
+
+# A first launch downloads the speech models from fixed addresses. This checks
+# daily that they still answer with the expected sizes, without downloading them.
+on:
+  schedule:
+    - cron: '41 2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: model-download-check
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check model addresses and sizes
+        timeout-minutes: 20
+        run: python3 scripts/model_check.py urls --report "$RUNNER_TEMP/model-check.txt"
+      - name: Open or update the failure issue
+        if: failure() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 scripts/model_check.py report --report "$RUNNER_TEMP/model-check.txt"
