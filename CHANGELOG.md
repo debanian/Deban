@@ -6,6 +6,10 @@
 - Before a meeting starts, Deban asks you to confirm that everyone taking part knows and agrees. You can turn the reminder off and on again in Settings.
 - Speaker recognition (voiceprints) now needs your agreement first, including on existing installations. Without it no voiceprints are extracted, saved or compared; saved ones are kept. You can delete the voiceprint of your own voice.
 - Before text is first sent to an AI provider, Deban names the provider and says what is sent. This also applies once to connections saved earlier; AI features wait until you have read it. Servers on the same computer are not affected.
+- AI requests include excerpts only from the documents selected for the meeting. Before, other documents in the library could be included.
+- The log no longer contains meeting text, speaker names or AI answers. Logs written by earlier versions are deleted the first time this version starts.
+- When every alert type is turned off, nothing is sent to the AI provider to judge alerts.
+- Telemetry of the bundled Hugging Face library is turned off.
 
 ## 1.0.2
 

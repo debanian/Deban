@@ -20,6 +20,7 @@ import httpx
 import numpy as np
 import uvicorn
 
+import app.pipeline as meeting_pipeline
 from app import config, db
 from app.server import app, pipeline
 
@@ -50,6 +51,24 @@ pipeline.speakers._load_self()
 pipeline.ready = True
 pipeline.asr.engine = object()
 
+
+class SilentDetector:
+    def __init__(self, *args, **kwargs):
+        pass
+
+    def feed(self, samples):
+        pass
+
+    def flush(self):
+        pass
+
+    def speech_ratio(self, *args, **kwargs):
+        return 0.0
+
+
+# Speech detection is not under test, and loading its model can make the start
+# request so slow on a busy machine that the browser gives up on the capture.
+meeting_pipeline.ChannelVAD = SilentDetector
 start = pipeline.start_meeting
 
 
