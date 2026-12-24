@@ -85,6 +85,8 @@ def consent_post(body: ConsentIn):
         consent.set_recording_notice(body.recording_notice)
     if body.voiceprint is not None:
         consent.set_voiceprint(body.voiceprint)
+        if body.voiceprint and pipeline.ready:
+            pipeline.prepare_models()  # the speaker model is fetched only once wanted
     return _consent_state()
 
 
@@ -105,9 +107,14 @@ def consent_ai_get(provider: str, base_url: str = ""):
 @app.post("/api/consent/ai")
 def consent_ai_post(body: AIServiceIn):
     consent.acknowledge_ai(body.provider, body.base_url.strip())
-    if pipeline.llm.available:
-        import threading
-        threading.Thread(target=lambda: profile.expand_keywords(pipeline.llm), daemon=True).start()
+    import threading
+
+    def resume():
+        pipeline.llm.verify_saved()  # skipped at start-up while the notice was pending
+        if pipeline.llm.available:
+            profile.expand_keywords(pipeline.llm)
+
+    threading.Thread(target=resume, daemon=True).start()
     pipeline._pub_state()
     return _consent_state()
 
@@ -936,12 +943,12 @@ def trash_restore(tid: int):
 def trash_purge_kind(kind: str):
     if kind not in ("meeting", "context", "speaker"):
         return {"error": "bad kind"}
-    return {"ok": True, "purged": trash.purge_kind(kind)}
+    return {"ok": True, "purged": trash.purge_kind(kind, store=pipeline.speakers)}
 
 
 @app.delete("/api/trash/{tid}")
 def trash_purge(tid: int):
-    return {"ok": trash.purge_one(tid)}
+    return {"ok": trash.purge_one(tid, store=pipeline.speakers)}
 
 
 @app.get("/api/meeting/{mid}/participants")

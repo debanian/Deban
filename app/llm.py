@@ -184,7 +184,9 @@ class LLM:
 
     def verify_saved(self):
         connection = self.connection
-        if connection is None:
+        # Nothing at all goes to a provider before the notice has been read; the
+        # check runs again when it has.
+        if connection is None or self.notice_pending:
             return
         try:
             self._test_connection(connection)

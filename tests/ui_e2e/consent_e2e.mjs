@@ -129,6 +129,12 @@ try {
       await shot('7a-ai-settings')
       await settings.locator('.ai-settings select').selectOption('anthropic')
       await settings.locator('.ai-settings input[type=password]').fill('fixture-key')
+      // Testing the connection sends a request too, so it shows the same notice first.
+      const before = (await counts()).ai_requests.length
+      await settings.locator('.ai-actions button:not(.primary)').first().click()
+      await dialog('ai').locator('button.ghost').click()
+      await dialog('ai').waitFor({ state: 'detached' })
+      assert.equal((await counts()).ai_requests.length, before, `${lang}: a test request left before the notice`)
       await settings.locator('.ai-actions button.primary').click()
       await dialog('ai').waitFor()
       assert.match(await dialog('ai').innerText(), /Anthropic/)

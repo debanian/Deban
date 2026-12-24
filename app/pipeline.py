@@ -9,7 +9,7 @@ import time
 
 import numpy as np
 
-from . import config, consent, db, explain, meetings, localization
+from . import config, consent, db, erase, explain, localization, meetings
 from .asr import ASR, GREETING_RE as _GREETING_RE, STOCK_RE as _STOCK_RE
 from .audio.base import SAMPLE_RATE
 from .context import glossary
@@ -227,7 +227,9 @@ class Pipeline:
             ended = (last and last["t"]) or m["started_at"]
             n = db.query_one("SELECT COUNT(*) c FROM utterances WHERE meeting_id=?", (m["id"],))["c"]
             if n == 0:
+                links = db.query("SELECT context_id FROM meeting_contexts WHERE meeting_id=?", (m["id"],))
                 db.execute("DELETE FROM meetings WHERE id=?", (m["id"],))
+                erase.forget_meeting(m["id"], {"meeting_contexts": links}, speakers=self.speakers)
                 continue
             title = self._fallback_title(datetime.datetime.fromtimestamp(m["started_at"]), orphan=True)
             db.execute("""UPDATE meetings SET status='done', ended_at=?, duration=?, title=?
@@ -243,6 +245,7 @@ class Pipeline:
         except Exception:
             log.exception("memory backfill failed")
         from . import trash as _trash
+        erase.clean_up_after_earlier_versions()
         def _trash_loop():
             while True:
                 try:
@@ -251,7 +254,8 @@ class Pipeline:
                 except Exception:
                     log.exception("db backup failed")
                 try:
-                    _trash.purge_expired()
+                    _trash.purge_expired(store=self.speakers)
+                    db.scrub_deleted()
                 except Exception:
                     log.exception("trash purge failed")
                 time.sleep(6 * 3600)
@@ -290,7 +294,8 @@ class Pipeline:
                     finally:
                         self.asr_loading = False
                         self._pub_state()
-                if not self.speaker_recognition_ready:
+                # Not fetched for someone who has not agreed to speaker recognition.
+                if not self.speaker_recognition_ready and consent.voiceprint_allowed():
                     try:
                         self.speakers.load_model()
                         self.speaker_recognition_ready = True
