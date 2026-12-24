@@ -288,12 +288,20 @@ print(json.dumps({"state": state, "first": first, "second": second, "third": thi
         (self.data / "ai-connection.json").write_text(json.dumps(
             {"provider": "deepseek", "model": "m", "api_key": "fixture-key"}))
         out = self.run_app(self.PRELUDE + """
+import time
 pipeline.llm.verify_saved()
-print(json.dumps({"ask": ask(), "leaked": leaked(), "tested": len(sent),
-                  "name": client.get("/api/consent").json()["ai"]["name"]}))
+before = {"ask": ask(), "tested": len(sent), "name": client.get("/api/consent").json()["ai"]["name"],
+          "available": pipeline.llm.available}
+client.post("/api/consent/ai", json={"provider": "deepseek"})
+for _ in range(100):
+    if pipeline.llm.available:
+        break
+    time.sleep(0.05)
+print(json.dumps({"before": before, "after": [len(sent) >= 1, "Connection test." in sent[0][1], pipeline.llm.available, leaked()]}))
 """)
-        # Only the fixed connection test goes out, never meeting content.
-        self.assertEqual(out, {"ask": "notice_required", "leaked": 0, "tested": 1, "name": "DeepSeek"})
+        # Nothing at all goes out before the notice; the check runs once it is read.
+        self.assertEqual(out["before"], {"ask": "notice_required", "tested": 0, "name": "DeepSeek", "available": False})
+        self.assertEqual(out["after"], [True, True, True, 0])
 
     def test_server_on_this_computer_is_not_a_third_party(self):
         out = self.run_app(self.PRELUDE + """

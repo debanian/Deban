@@ -1,11 +1,13 @@
 import json
 import logging
+import shutil
 import sqlite3
 import threading
 import time
 
 from . import config
 from .config import DATA_DIR
+from .logging_setup import describe
 
 _lock = threading.RLock()
 log = logging.getLogger("db")
@@ -215,6 +217,8 @@ def conn():
             _conn = sqlite3.connect(path, check_same_thread=False)
             _conn.row_factory = sqlite3.Row
             _conn.execute("PRAGMA journal_mode=WAL")
+            # Deleted rows are overwritten, so erased text is not left readable in the file.
+            _conn.execute("PRAGMA secure_delete=ON")
             _conn.execute("PRAGMA foreign_keys=ON")
             uv = int(_conn.execute("PRAGMA user_version").fetchone()[0])
             if uv > SCHEMA_VERSION:
@@ -378,6 +382,50 @@ def insert(table, data: dict) -> int:
 
 def now():
     return time.time()
+
+
+def _checkpoint(c):
+    """Move the write-ahead log into the database and empty it: it holds the
+    pages as they were before a delete. False if a reader was in the way."""
+    return c.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0] == 0
+
+
+def _rebuild_search(c):
+    # The search indexes keep the terms of deleted rows until rebuilt.
+    for table in ("utterances_fts", "chunks_fts"):
+        c.execute(f"INSERT INTO {table}({table}) VALUES ('rebuild')")
+    c.commit()
+
+
+def scrub_deleted():
+    """After something has been erased for good."""
+    with _lock:
+        c = conn()
+        c.commit()
+        _rebuild_search(c)
+        if not _checkpoint(c):
+            log.info("db: write-ahead log still in use; emptied at the next cleanup")
+
+
+def compact():
+    """Rewrite the whole database without the data deleted in the past. Returns
+    False, leaving the database as it was, if that is not possible now."""
+    with _lock:
+        c = conn()
+        c.commit()
+        size = sum(p.stat().st_size for p in DATA_DIR.glob("database.sqlite*"))
+        free = shutil.disk_usage(DATA_DIR).free
+        if free < 2 * size:  # VACUUM writes a second copy before replacing the first
+            log.warning("db: not enough free space to compact (%d bytes needed, %d free)", 2 * size, free)
+            return False
+        try:
+            _rebuild_search(c)
+            c.execute("VACUUM")
+            return _checkpoint(c)
+        except sqlite3.Error as error:
+            c.rollback()
+            log.warning("db: could not compact: %s", describe(error))
+            return False
 
 
 def fts_escape(q: str) -> str:

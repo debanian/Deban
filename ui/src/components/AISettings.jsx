@@ -44,7 +44,7 @@ export default function AISettings({ live }) {
     setBusy(true)
     try {
       const request = { provider: draft.provider, model: draft.model, base_url: draft.base_url, api_key: draft.api_key }
-      if (action === 'save') {
+      if (action === 'save' || action === 'test') { // both send a request
         const where = new URLSearchParams({ provider: draft.provider, base_url: draft.base_url })
         const service = await api(`/consent/ai?${where}`)
         if (!service) return
