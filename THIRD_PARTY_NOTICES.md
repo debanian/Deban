@@ -8,4 +8,6 @@ Deban installs third-party software through its Python and JavaScript package ma
 | [Faster Whisper](https://github.com/SYSTRAN/faster-whisper) and [CTranslate2](https://github.com/OpenNMT/CTranslate2) | MIT |
 | [SpeechBrain](https://github.com/speechbrain/speechbrain) and its [ECAPA speaker recognition weights](https://huggingface.co/speechbrain/spkrec-ecapa-voxceleb) | Apache-2.0 |
 | [Silero VAD](https://github.com/snakers4/silero-vad) | MIT |
+| [kuromoji.js](https://github.com/patdx/kuromoji.js) (Japanese reading check) | Apache-2.0 |
+| mecab-ipadic-2.7.0-20070801 dictionary ([notice](ui/public/dictionary-NOTICE.txt)) | NAIST / ICOT terms |
 | [PyTorch](https://github.com/pytorch/pytorch) and [TorchAudio](https://github.com/pytorch/audio) | BSD-3-Clause |

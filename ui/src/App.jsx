@@ -221,8 +221,11 @@ export default function App() {
           break
         }
         case 'intervention_update':
-          setIvs((l) => l.map((x) => x.iv_id === ev.iv_id ? { ...x, replies: ev.replies } : x))
-          setCurrentIv((c) => (c && c.iv_id === ev.iv_id) ? { ...c, replies: ev.replies } : c)
+        {
+          const patch = { replies: ev.replies, ...(ev.ask_native ? { ask_native: ev.ask_native } : {}) }
+          setIvs((l) => l.map((x) => x.iv_id === ev.iv_id ? { ...x, ...patch } : x))
+          setCurrentIv((c) => (c && c.iv_id === ev.iv_id) ? { ...c, ...patch } : c)
+        }
           break
         case 'intervention_cancel':
           preRef.current.delete(ev.uid)

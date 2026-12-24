@@ -9,7 +9,7 @@ import time
 
 import numpy as np
 
-from . import config, consent, db, meetings, localization
+from . import config, consent, db, explain, meetings, localization
 from .asr import ASR, GREETING_RE as _GREETING_RE, STOCK_RE as _STOCK_RE
 from .audio.base import SAMPLE_RATE
 from .context import glossary
@@ -1023,9 +1023,14 @@ class Pipeline:
             f"#{u['id']} {labels.get(u['speaker_id'], self.speakers.name(u['speaker_id']))}: "
             f"{u['corrected_text'] or u['text']}"
             for u in utts[-400:]))
+        system = localization.localized_prompt("final", FINAL_SYS_TMPL, out=out_name(), src=self.src_lang_name(mid))
+        native = explain.native_language()
+        limits = {"max_tokens": 2500}
+        if native:
+            system = f"{system}\n\n{explain.instructions('final', native)}"
+            limits = {"max_tokens": 5000, "timeout": 90.0}
         try:
-            data = self.llm.chat_json(localization.localized_prompt("final", FINAL_SYS_TMPL, out=out_name(), src=self.src_lang_name(mid)),
-                                      "\n\n".join(parts), max_tokens=2500, role="summary")
+            data = self.llm.chat_json(system, "\n\n".join(parts), role="summary", **limits)
         except Exception:
             log.exception("final summary failed")
             return [], [], []
@@ -1048,6 +1053,9 @@ class Pipeline:
                 src = str(it.get("src") or "").strip()
                 if src and src != text:
                     item["src"] = src
+                meaning = str(it.get("native") or "").strip()
+                if native and meaning:
+                    item["native"] = meaning[:600]
                 if it.get("owner"):
                     item["owner"] = str(it.get("owner"))[:30]
                 out.append(item)
