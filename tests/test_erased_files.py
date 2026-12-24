@@ -2,6 +2,7 @@
 
 Each case where another folder exists checks that nothing in it changed.
 """
+import ast
 import hashlib
 import os
 import pathlib
@@ -9,7 +10,21 @@ import shutil
 import tempfile
 import unittest
 
-from test_data_layer import run
+from test_data_layer import ROOT, run
+
+# Every place outside erased_files that removes a file, none of them by a path
+# read from the database. A new one has to be looked at and added here.
+OTHER_DELETIONS = {
+    ("consent.py", "_save"),                  # its own temporary file
+    ("db.py", "_remove"),                     # files listed from backups/
+    ("llm.py", "save"),                       # its own temporary file
+    ("llm.py", "clear"),                      # ai-connection.json
+    ("logging_setup.py", "remove_old_logs"),  # app.log*
+    ("models.py", "ensure"),                  # downloaded model files
+    ("server.py", "context_upload"),          # the upload's temporary file
+    ("server.py", "import_archive"),          # the upload's temporary file
+    ("speakers.py", "forget_self"),           # speakers/self.npy
+}
 
 # A recorded meeting (two parts) and an uploaded document, both in Recently deleted.
 SEED = """
@@ -180,6 +195,27 @@ print(json.dumps({"left": left, "during": during, "stored": stored, "retried": r
         self.assertEqual((out["retried"], out["after"]["banner"]), ([], 0))
         self.assertEqual(self.present(self.second), [])
         self.assertEqual(snapshot(self.first), before)
+
+
+class DeletionCallTests(unittest.TestCase):
+    def test_only_erased_files_deletes_by_a_stored_path(self):
+        found = set()
+        for source in (ROOT / "app").rglob("*.py"):
+            if source.name == "erased_files.py":
+                continue
+
+            def walk(node, function, name=source.name):
+                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    function = node.name
+                if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+                    owner = getattr(node.func.value, "id", "")
+                    if node.func.attr in ("unlink", "rmdir", "rmtree") or (owner == "os" and node.func.attr == "remove"):
+                        found.add((name, function))
+                for child in ast.iter_child_nodes(node):
+                    walk(child, function)
+
+            walk(ast.parse(source.read_text(encoding="utf-8")), "")
+        self.assertEqual(found, OTHER_DELETIONS)
 
 
 class ReportingTests(Case):
