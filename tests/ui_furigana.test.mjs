@@ -6,21 +6,21 @@ import { verifyFurigana, wellFormed } from '../ui/src/furigana.js'
 import { EXPLAIN_STRINGS } from '../ui/src/explainStrings.js'
 
 const token = (surface_form, reading, pos_detail_1 = '一般', pos_detail_2 = '*') => ({ surface_form, reading, pos_detail_1, pos_detail_2 })
-const SENTENCE = '明日資料を確認します'
-const TOKENS = [token('明日', 'アシタ'), token('資料', 'シリョウ'), token('を', 'ヲ'), token('確認', 'カクニン'), token('し', 'シ'), token('ます', 'マス')]
-const pieces = (first = 'あした') => [['明日', first], ['資料', 'しりょう'], ['を'], ['確認', 'かくにん'], ['します']]
+const SENTENCE = '後で資料を確認します'
+const TOKENS = [token('後', 'アト'), token('で', 'デ'), token('資料', 'シリョウ'), token('を', 'ヲ'), token('確認', 'カクニン'), token('し', 'シ'), token('ます', 'マス')]
+const pieces = (first = 'あと') => [['後', first], ['で'], ['資料', 'しりょう'], ['を'], ['確認', 'かくにん'], ['します']]
 
 test('agreeing readings are kept', () => {
   assert.deepEqual(verifyFurigana(SENTENCE, pieces(), TOKENS), pieces())
 })
 
 test('one disagreement, unknown word or broken piece drops the whole sentence', () => {
-  assert.equal(verifyFurigana(SENTENCE, pieces('あす'), TOKENS), null)
-  assert.equal(verifyFurigana(SENTENCE, pieces(), [token('明日'), ...TOKENS.slice(1)]), null)
+  assert.equal(verifyFurigana(SENTENCE, pieces('のち'), TOKENS), null)
+  assert.equal(verifyFurigana(SENTENCE, pieces(), [token('後'), ...TOKENS.slice(1)]), null)
   assert.equal(verifyFurigana(SENTENCE, pieces().slice(0, -1), TOKENS), null)
   assert.equal(verifyFurigana(SENTENCE, pieces('<b>'), TOKENS), null)
   // Part of a dictionary word cannot be confirmed.
-  assert.equal(verifyFurigana(SENTENCE, [['明', 'あ'], ['日資料を確認します']], TOKENS), null)
+  assert.equal(verifyFurigana(SENTENCE, [['後で資', 'あ'], ['料を確認します']], TOKENS), null)
   assert.equal(verifyFurigana(SENTENCE, null, TOKENS), null)
   assert.equal(wellFormed('を', [['を', 'を']]), false)
 })

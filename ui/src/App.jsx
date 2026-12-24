@@ -222,7 +222,8 @@ export default function App() {
         }
         case 'intervention_update':
         {
-          const patch = { replies: ev.replies, ...(ev.ask_native ? { ask_native: ev.ask_native } : {}) }
+          const patch = { replies: ev.replies, ...(ev.ask_native ? { ask_native: ev.ask_native } : {}),
+            ...(ev.explaining === false ? { explaining: false } : {}) }
           setIvs((l) => l.map((x) => x.iv_id === ev.iv_id ? { ...x, ...patch } : x))
           setCurrentIv((c) => (c && c.iv_id === ev.iv_id) ? { ...c, ...patch } : c)
         }
