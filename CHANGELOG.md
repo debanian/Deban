@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.3
+
+- Saving recordings is off by default for new installations. Existing installations keep their current behavior.
+- Before a meeting starts, Deban asks you to confirm that everyone taking part knows and agrees. You can turn the reminder off and on again in Settings.
+- Speaker recognition (voiceprints) now needs your agreement first, including on existing installations. Without it no voiceprints are extracted, saved or compared; saved ones are kept. You can delete the voiceprint of your own voice.
+- Before text is first sent to an AI provider, Deban names the provider and says what is sent. This also applies once to connections saved earlier; AI features wait until you have read it. Servers on the same computer are not affected.
+
 ## 1.0.2
 
 - Fix missing topic summary cards during a meeting. The live view now shows all saved topics, including after reconnecting.
