@@ -1,14 +1,14 @@
 import base64
 import json
 import logging
-import pathlib
 import time
 
-from . import db, erase
+from . import db, erase, erased_files
 
 log = logging.getLogger("trash")
 
 RETENTION_DAYS = 30
+FOLDERS = {"meeting": "audio", "context": "contexts"}
 
 
 def _row(r):
@@ -104,25 +104,27 @@ def restore(trash_id: int, store=None):
     return {"ok": True, "kind": r["kind"]}
 
 
-def _files_in_use():
-    """Files something else still needs. The same document uploaded again is
-    stored under the same name as the copy waiting to be erased."""
+def _names_in_use():
+    """Names of files something else still needs. The same document uploaded
+    again is stored under the same name as the copy waiting to be erased."""
     used = {r["path"] for r in db.query("SELECT path FROM contexts UNION SELECT path FROM audio_segments")}
     used |= {r["audio_path"] for r in db.query("SELECT audio_path FROM meetings")}
     for r in db.query("SELECT files FROM trash"):
         used |= set(json.loads(r["files"] or "[]"))
-    return used
+    return {erased_files.name_of(path).casefold() for path in used if path}
 
 
-def _purge(trash_id: int, store=None):
+def _purge(trash_id: int, store=None, undeleted=None):
     r = db.query_one("SELECT * FROM trash WHERE id=?", (trash_id,))
     if not r:
         return False
     db.execute("DELETE FROM trash WHERE id=?", (trash_id,))
-    used = _files_in_use()
-    for f in json.loads(r["files"] or "[]"):
-        if f not in used:
-            pathlib.Path(f).unlink(missing_ok=True)
+    used = _names_in_use()
+    left = [erased_files.remove(FOLDERS[r["kind"]], f, used) for f in json.loads(r["files"] or "[]")]
+    left = [entry for entry in left if entry]
+    erased_files.record(left)  # at once: the row that named these files is gone
+    if undeleted is not None:
+        undeleted += left
     payload = json.loads(r["payload"])
     if r["kind"] == "meeting":
         erase.forget_meeting(r["ref_id"], payload, speakers=store)
@@ -132,22 +134,22 @@ def _purge(trash_id: int, store=None):
     return True
 
 
-def purge_one(trash_id: int, store=None):
-    done = _purge(trash_id, store)
+def purge_one(trash_id: int, store=None, undeleted=None):
+    done = _purge(trash_id, store, undeleted)
     if done:
         db.scrub_deleted()
     return done
 
 
-def _purge_all(rows, store=None):
-    n = sum(1 for r in rows if _purge(r["id"], store))
+def _purge_all(rows, store=None, undeleted=None):
+    n = sum(1 for r in rows if _purge(r["id"], store, undeleted))
     if n:
         db.scrub_deleted()
     return n
 
 
-def purge_kind(kind: str, store=None):
-    return _purge_all(db.query("SELECT id FROM trash WHERE kind=?", (kind,)), store)
+def purge_kind(kind: str, store=None, undeleted=None):
+    return _purge_all(db.query("SELECT id FROM trash WHERE kind=?", (kind,)), store, undeleted)
 
 
 def purge_expired(store=None):
@@ -156,3 +158,7 @@ def purge_expired(store=None):
     if n:
         log.info("trash: purged %d expired item(s)", n)
     return n
+
+
+def retry_undeleted():
+    return erased_files.retry(_names_in_use())
