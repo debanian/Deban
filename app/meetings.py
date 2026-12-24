@@ -288,14 +288,6 @@ def rename(meeting_id, title):
     db.execute("UPDATE meetings SET title=? WHERE id=?", (title[:40], meeting_id))
 
 
-def delete(meeting_id):
-    import pathlib
-    m = db.query_one("SELECT audio_path FROM meetings WHERE id=?", (meeting_id,))
-    db.execute("DELETE FROM meetings WHERE id=?", (meeting_id,))
-    if m and m["audio_path"]:
-        pathlib.Path(m["audio_path"]).unlink(missing_ok=True)
-
-
 def edit_utterance(uid, text=None, translation=None):
     if text is not None:
         db.execute("UPDATE utterances SET corrected_text=? WHERE id=?", (text, uid))

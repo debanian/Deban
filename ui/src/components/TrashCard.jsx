@@ -10,11 +10,30 @@ const KINDS = [
   ['context', 'library', IcDoc],
 ]
 
+const fileLine = (f) => (f.reason === 'missing' ? `${f.path} (${T('undeletedMissing')})` : f.path)
+
 export default function TrashCard() {
   const [items, setItems] = useState([])
   const [tab, setTab] = useState('meeting')
+  const [left, setLeft] = useState([])   // files of erased items that are still there
   const reload = () => api('/trash').then((l) => setItems(l || []))
-  useEffect(() => { reload() }, [])
+  const reloadLeft = () => api('/trash/undeleted').then((r) => setLeft(r?.files || []))
+  useEffect(() => { reload(); reloadLeft() }, [])
+
+  const erased = async (result) => {
+    reload()
+    reloadLeft()
+    if (!result?.undeleted?.length) return
+    await modal.confirm({ message: `${T('undeletedTitle')}\n\n${result.undeleted.map(fileLine).join('\n')}`, okText: T('ok') })
+  }
+  const retryLeft = async () => {
+    const r = await post('/trash/undeleted/retry')
+    if (r?.files) setLeft(r.files)
+  }
+  const dismissLeft = async () => {
+    const r = await del('/trash/undeleted')
+    if (r?.files) setLeft(r.files)
+  }
 
   const restore = async (it) => {
     const r = await post(`/trash/${it.id}/restore`)
@@ -24,13 +43,11 @@ export default function TrashCard() {
     const n = items.filter((it) => it.kind === tab).length
     if (!n) return
     if (!await modal.confirm({ title: T('trashPurgeAll'), message: `${T('trashPurgeAllConfirm', n)} ${T('purgeKeeps')}`, danger: true, okText: T('trashPurgeAll') })) return
-    await del(`/trash?kind=${tab}`)
-    reload()
+    await erased(await del(`/trash?kind=${tab}`))
   }
   const purge = async (it) => {
     if (!await modal.confirm({ title: T('trashPurge'), message: `${T('trashPurgeConfirm', it.label)} ${T('purgeKeeps')}`, danger: true })) return
-    await del(`/trash/${it.id}`)
-    reload()
+    await erased(await del(`/trash/${it.id}`))
   }
 
   const group = items.filter((it) => it.kind === tab)
@@ -38,6 +55,14 @@ export default function TrashCard() {
     <div className="card set-card">
       <h3><IcTrash size={15} /> {T('trash')}</h3>
       <div className="hint">{T('trashHint')}</div>
+      {left.length > 0 && (
+        <div className="undeleted" role="status" data-notice="undeleted-files">
+          <div>{T('undeletedTitle')}</div>
+          <ul>{left.map((f) => <li key={f.path}>{fileLine(f)}</li>)}</ul>
+          <button className="ghost" data-action="retry-undeleted" onClick={retryLeft}>{T('undeletedRetry')}</button>
+          <button className="ghost" data-action="dismiss-undeleted" onClick={dismissLeft}>{T('undeletedDismiss')}</button>
+        </div>
+      )}
       <div className="subtabs trash-tabs">
         {KINDS.map(([kind, navKey, Ic]) => {
           const n = items.filter((it) => it.kind === kind).length
