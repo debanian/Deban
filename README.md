@@ -126,7 +126,7 @@ Deban has no analytics, crash reporting or automatic update check.
 
 At start-up Deban may also finish the summary of a meeting that was not closed properly and expand new expertise keywords. The provider's own terms govern what it does with the text. To keep everything on your computer, use a local OpenAI-compatible server or no AI connection.
 
-**Deleting:** deleted meetings, documents and people go to Recently deleted and stay there for 30 days unless you erase them sooner. Deban also keeps automatic copies of its database in `backups/` (the 10 most recent, plus a copy made before a database upgrade, which is not removed automatically), so deleted text and voiceprints can remain there for a while. Archives you export are also kept in `exports/`.
+**Deleting:** deleted meetings, documents and people go to Recently deleted and stay there for 30 days unless you erase them sooner. Deban also keeps automatic copies of its database in `backups/`: the 10 most recent, plus one made before every upgrade of the database format. The upgrade copies are never removed automatically. Deleted text and voiceprints can remain in these copies; in an upgrade copy they stay until you delete the file yourself. Archives you export are also kept in `exports/`.
 
 ## Known limitations
 
