@@ -268,7 +268,8 @@ def conn():
                         "ALTER TABLE interventions ADD COLUMN why TEXT DEFAULT ''",
                         "ALTER TABLE interventions ADD COLUMN lane TEXT DEFAULT ''",
                         "ALTER TABLE speakers ADD COLUMN note TEXT DEFAULT ''",
-                        "ALTER TABLE speakers ADD COLUMN grp TEXT DEFAULT ''"):
+                        "ALTER TABLE speakers ADD COLUMN grp TEXT DEFAULT ''",
+                        "ALTER TABLE interventions ADD COLUMN ask_native TEXT DEFAULT ''"):
                 try:
                     _conn.execute(mig)
                 except Exception:

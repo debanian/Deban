@@ -72,11 +72,10 @@ def meeting(selected):
                  "最後に budget planning の宿題 SPOKENSECRET を確認します"):
         say(line)
     say("私が budget planning の資料 SPOKENSECRET を用意します", "mic")
-    buffer = []
-    while not pipeline.translate_q.empty():
-        item = pipeline.translate_q.get()
-        buffer.append(item[2])
-    uid = db.query_one("SELECT id FROM utterances WHERE meeting_id=? ORDER BY id", (mid,))["id"]
+    # Read back from the database: a translation worker may be draining the queue.
+    buffer = [{"uid": u["id"], "ts": u["ts"], "spk": u["speaker_id"], "text": u["text"], "zh": ""}
+              for u in db.query("SELECT * FROM utterances WHERE meeting_id=? ORDER BY id", (mid,))]
+    uid = buffer[0]["uid"]
     pipeline._extract_meeting_terms(mid)
     ev = pipeline.reasoning.evaluate(mid, uid, "budget planning SPOKENSECRET", 0, ["#1 A: budget planning"], [], lane="name")
     if ev:
