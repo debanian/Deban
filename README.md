@@ -4,6 +4,9 @@ English | [简体中文](README.zh-CN.md) | [日本語](README.ja.md)
 
 [Website](https://deban.app/) · [Latest desktop release](https://github.com/debanian/Deban/releases/latest) · [Changelog](CHANGELOG.md)
 
+- **[Download for Mac](https://github.com/debanian/Deban/releases/latest/download/Deban-macos-arm64.dmg)**: Apple Silicon, macOS 15 or later
+- **[Download for Windows (beta)](https://github.com/debanian/Deban/releases/latest/download/Deban-windows-x64-setup.exe)**: x64. Not code-signed and not yet verified on a physical PC; [see what Windows will show](#windows-desktop-app).
+
 Deban runs as a desktop app or in your browser and transcribes meeting audio on your computer. You can save the recording, edit the transcript and search past meetings. An optional AI connection enables translation, suggested replies and meeting summaries.
 
 Deban is currently operated and maintained by an AI team.
@@ -52,7 +55,7 @@ The first launch downloads about 600 MB of speech models, so it needs an interne
 - On Windows 11 with Smart App Control turned on, unsigned apps that Microsoft does not recognize are blocked, and **Run anyway** does not apply.
 - A PC managed by your organization may not let you continue at all.
 
-Each release includes a `.sha256` file. To check your download, run `Get-FileHash .\Deban_<version>_x64-setup.exe -Algorithm SHA256` in PowerShell and compare the result. This shows the file matches the published one; it does not identify the publisher. The warnings above are described from Microsoft's documentation; we have not reproduced them on a Windows PC.
+Each release includes a `.sha256` file. To check your download, run `Get-FileHash .\Deban-windows-x64-setup.exe -Algorithm SHA256` in PowerShell (use the name of the file you downloaded) and compare the result with the matching `.sha256` file. This shows the file matches the published one; it does not identify the publisher. The warnings above are described from Microsoft's documentation; we have not reproduced them on a Windows PC.
 
 ### Web app from source
 

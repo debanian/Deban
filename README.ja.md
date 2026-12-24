@@ -4,6 +4,9 @@
 
 [公式サイト](https://deban.app/) · [デスクトップ版の最新版](https://github.com/debanian/Deban/releases/latest) · [変更履歴](CHANGELOG.md)
 
+- **[Mac 版をダウンロード](https://github.com/debanian/Deban/releases/latest/download/Deban-macos-arm64.dmg)**：Apple Silicon、macOS 15 以降
+- **[Windows 版（ベータ）をダウンロード](https://github.com/debanian/Deban/releases/latest/download/Deban-windows-x64-setup.exe)**：x64。コード署名はなく、実機での動作確認はまだ行っていません。[表示される警告と対処](#windows-デスクトップ版)
+
 Deban はデスクトップアプリまたはブラウザで動作し、会議の音声を手元のコンピューターで文字起こしします。録音の保存、文字起こしの編集、過去の会議の検索ができます。AI 接続を設定すると、翻訳、回答案、会議の要約も利用できます。
 
 現在、Deban の運営と保守は AI チームが行っています。
@@ -52,7 +55,7 @@ Deban はデスクトップアプリまたはブラウザで動作し、会議�
 - Windows 11 でスマート アプリ コントロールがオンの場合、Microsoft が認識していない未署名のアプリはブロックされ、上の方法では実行できません。
 - 組織が管理する PC では、続行できないことがあります。
 
-各リリースには `.sha256` ファイルがあります。PowerShell で `Get-FileHash .\Deban_<version>_x64-setup.exe -Algorithm SHA256` を実行し、値を比べてください。公開されているファイルと同じであることは確認できますが、発行元の証明にはなりません。上の警告は Microsoft の資料に基づく説明で、実際の Windows PC では再現していません。
+各リリースには `.sha256` ファイルがあります。PowerShell で `Get-FileHash .\Deban-windows-x64-setup.exe -Algorithm SHA256`（ファイル名はダウンロードしたものに合わせてください）を実行し、対応する `.sha256` ファイルの値と比べてください。公開されているファイルと同じであることは確認できますが、発行元の証明にはなりません。上の警告は Microsoft の資料に基づく説明で、実際の Windows PC では再現していません。
 
 ### ソースから Web 版を起動
 
