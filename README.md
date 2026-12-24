@@ -52,6 +52,8 @@ Desktop packages contain compiled Python bytecode for Deban's backend instead of
 
 For a GitHub Release, run `./scripts/build-macos.sh` followed by `./scripts/package-macos-release.sh` with a Developer ID certificate and Apple notarization credentials. The latter produces a signed, notarized and verified `dist/Deban-<version>-macos-arm64.dmg` and SHA-256 file. The keychain profile defaults to `deban` and can be changed with `DEBAN_NOTARY_PROFILE`. Artifacts from the ordinary desktop build workflow are not notarized.
 
+Follow [RELEASING.md](RELEASING.md) for every release, starting with the full model download check.
+
 ## Record a meeting
 
 For the web app:
