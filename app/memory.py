@@ -4,6 +4,7 @@ import re
 import time
 
 from . import config, db, localization
+from .logging_setup import describe
 
 log = logging.getLogger("memory")
 
@@ -64,7 +65,7 @@ def extract_from_meeting(mid, llm, src_name, todos=None, self_names=()):
             date_s = _dt.datetime.fromtimestamp(started).strftime("%Y-%m-%d (%a)")
             data = llm.chat_json(localization.localized_prompt("memory", EXTRACT_SYS, src=src_name, date=date_s), lines, max_tokens=900, timeout=40.0, role="memory") or {}
         except Exception as e:
-            log.warning("fact extraction failed: %s", str(e)[:120])
+            log.warning("fact extraction failed: %s", describe(e))
             data = {}
         valid = {u for u, _ in mine}
         for f in (data.get("facts") or [])[:12]:

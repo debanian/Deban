@@ -6,6 +6,7 @@ import time
 import numpy as np
 
 from .audio.base import SAMPLE_RATE
+from .logging_setup import describe
 
 log = logging.getLogger("vad")
 
@@ -26,7 +27,7 @@ def _load_silero():
             from silero_vad import load_silero_vad
             _silero_cls = load_silero_vad
         except Exception as e:
-            log.warning("silero-vad unavailable, fallback to energy VAD: %s", e)
+            log.warning("silero-vad unavailable, fallback to energy VAD: %s", describe(e))
             _silero_cls = False
     return _silero_cls
 
@@ -49,14 +50,14 @@ class ChannelVAD:
         try:
             self.model = loader() if loader else None
         except Exception as e:
-            log.warning("silero-vad model unavailable, fallback to energy VAD: %s", e)
+            log.warning("silero-vad model unavailable, fallback to energy VAD: %s", describe(e))
             self.model = None
         if self.model is not None:
             try:
                 import torch
                 self._torch = torch
             except Exception as e:
-                log.warning("torch unavailable, fallback to energy VAD: %s", e)
+                log.warning("torch unavailable, fallback to energy VAD: %s", describe(e))
                 self.model = None
 
     def _is_speech(self, frame):
