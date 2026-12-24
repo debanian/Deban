@@ -6,7 +6,8 @@
 
 export const CONSENT_STRINGS = {
   en: {
-    purgeKeeps: 'Copies can remain in database backups and in archives you have exported. Wording that the AI repeated in other meetings’ summaries and alerts, and names written into meeting records, are not removed.',
+    tidying: 'Tidying your data. With a lot of history this can take several minutes; meetings can start when it is done.',
+    purgeKeeps: 'Copies can remain in database backups and in archives you have exported. Wording that the AI repeated in other meetings’ summaries and alerts, and names written into meeting records, are not removed. A saved meeting brief that another meeting also uses is kept. Anything already sent to your AI provider is handled under its terms and cannot be erased from here.',
     backupsTitle: 'Database backups',
     backupsAutomatic: (count, size) => `Automatic copies: ${count} (${size})`,
     backupsUpgrade: (count, size) => `Copies made before a database upgrade: ${count} (${size})`,
@@ -44,7 +45,8 @@ export const CONSENT_STRINGS = {
     importVoiceprintsSkipped: 'Voiceprints were not imported because speaker recognition is off.',
   },
   ja: {
-    purgeKeeps: 'データベースのバックアップと、書き出したアーカイブには複製が残ることがあります。ほかの会議の要約や通知に AI が書き直した内容や、会議の記録に書かれた名前は消去されません。',
+    tidying: 'データを整理しています。履歴が多い場合は数分かかることがあります。終わると会議を開始できます。',
+    purgeKeeps: 'データベースのバックアップと、書き出したアーカイブには複製が残ることがあります。ほかの会議の要約や通知に AI が書き直した内容や、会議の記録に書かれた名前は消去されません。ほかの会議でも使っている会議の概要は残ります。すでに AI 事業者に送信した内容は、事業者の規約に従って扱われ、ここでは消去できません。',
     backupsTitle: 'データベースのバックアップ',
     backupsAutomatic: (count, size) => `自動コピー：${count} 件（${size}）`,
     backupsUpgrade: (count, size) => `データベース更新前のコピー：${count} 件（${size}）`,
@@ -82,7 +84,8 @@ export const CONSENT_STRINGS = {
     importVoiceprintsSkipped: '話者認識が OFF のため、声紋は取り込みませんでした。',
   },
   zh: {
-    purgeKeeps: '数据库备份和您导出过的归档里仍可能有副本。AI 在其他会议的总结和提醒里转述过的内容，以及会议记录里已经写下的姓名，不会被清除。',
+    tidying: '正在整理数据。历史记录较多时可能需要几分钟，完成后即可开始会议。',
+    purgeKeeps: '数据库备份和您导出过的归档里仍可能有副本。AI 在其他会议的总结和提醒里转述过的内容，以及会议记录里已经写下的姓名，不会被清除。别的会议也在用的会议简介会保留。已经发给 AI 服务商的内容由服务商按其条款处理，这里清除不了。',
     backupsTitle: '数据库备份',
     backupsAutomatic: (count, size) => `自动备份：${count} 份（${size}）`,
     backupsUpgrade: (count, size) => `数据库升级前的副本：${count} 份（${size}）`,
@@ -120,7 +123,8 @@ export const CONSENT_STRINGS = {
     importVoiceprintsSkipped: '认人功能未开启，声纹没有导入。',
   },
   'zh-Hant': {
-    purgeKeeps: '資料庫備份和您匯出過的封存檔裡仍可能有複本。AI 在其他會議的摘要和提醒裡轉述過的內容，以及會議記錄裡已經寫下的姓名，不會被清除。',
+    tidying: '正在整理資料。歷史記錄較多時可能需要幾分鐘，完成後即可開始會議。',
+    purgeKeeps: '資料庫備份和您匯出過的封存檔裡仍可能有複本。AI 在其他會議的摘要和提醒裡轉述過的內容，以及會議記錄裡已經寫下的姓名，不會被清除。其他會議也在使用的會議簡介會保留。已經傳送給 AI 服務供應商的內容由供應商依其條款處理，這裡無法清除。',
     backupsTitle: '資料庫備份',
     backupsAutomatic: (count, size) => `自動備份：${count} 份（${size}）`,
     backupsUpgrade: (count, size) => `資料庫升級前的複本：${count} 份（${size}）`,

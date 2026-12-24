@@ -201,6 +201,7 @@ class Pipeline:
         self.speaker_recognition_ready = False
         self.speaker_recognition_error = ""
         self.boot_error = None
+        self.tidying = False  # rewriting the database once; it can take minutes
 
     def boot(self):
         threading.Thread(target=self.llm.verify_saved, daemon=True).start()
@@ -218,6 +219,28 @@ class Pipeline:
                 bus.publish({"type": "fatal", **self.boot_error}, store=False)
             except Exception:
                 pass
+
+    def _clean_up_once(self):
+        if not erase.needs_clean_up():
+            return
+        # Said first: the database is unavailable while it is rewritten, and the
+        # window must not look stuck.
+        self.tidying = True
+        self._pub_state()
+        try:
+            erase.clean_up_after_earlier_versions()
+        finally:
+            self.tidying = False
+            self._pub_state()
+
+    def _clear_expired(self, wait=60):
+        """Erase what has been in Recently deleted long enough. It holds the
+        database for a moment, so not while a meeting runs or is being saved."""
+        from . import trash
+        while self.state != "idle" or self.archiving_ids:
+            time.sleep(wait)
+        trash.purge_expired(store=self.speakers)  # rewrites the index only if it erased
+        db.finish_scrub()
 
     def _boot(self):
         orphans = []
@@ -245,7 +268,7 @@ class Pipeline:
         except Exception:
             log.exception("memory backfill failed")
         from . import trash as _trash
-        erase.clean_up_after_earlier_versions()
+        self._clean_up_once()
         def _trash_loop():
             while True:
                 try:
@@ -254,8 +277,7 @@ class Pipeline:
                 except Exception:
                     log.exception("db backup failed")
                 try:
-                    _trash.purge_expired(store=self.speakers)
-                    db.scrub_deleted()
+                    self._clear_expired()
                 except Exception:
                     log.exception("trash purge failed")
                 time.sleep(6 * 3600)
@@ -392,7 +414,7 @@ class Pipeline:
                 "state": self.state, "meeting_id": self.meeting_id,
                 "ai_notice_pending": self.llm.notice_pending,
                 "ready": self.can_record, "asr_loading": self.asr_loading, "asr_error": self.asr_error,
-                "boot_error": self.boot_error, "llm_on": self.llm.available,
+                "boot_error": self.boot_error, "llm_on": self.llm.available, "tidying": self.tidying,
                 "started_at": self.meeting_started,
                 "title": self.live_title(),
                 "translate": self.cur_translate, "mic": self.cur_mic,
@@ -864,7 +886,7 @@ class Pipeline:
 
     def _pub_state(self):
         bus.publish({"type": "state", "mode": self.state, "ready": self.can_record, "asr_loading": self.asr_loading, "asr_error": self.asr_error,
-                     "boot_error": self.boot_error,
+                     "boot_error": self.boot_error, "tidying": self.tidying,
                      "meeting_id": self.meeting_id, "llm_on": self.llm.available,
                      "ai_notice_pending": self.llm.notice_pending,
                      "translate": self.cur_translate, "mic": self.cur_mic,

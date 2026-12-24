@@ -397,14 +397,27 @@ def _rebuild_search(c):
     c.commit()
 
 
+_log_holds_erased = False
+
+
 def scrub_deleted():
     """After something has been erased for good."""
+    global _log_holds_erased
     with _lock:
         c = conn()
         c.commit()
         _rebuild_search(c)
-        if not _checkpoint(c):
+        _log_holds_erased = not _checkpoint(c)
+        if _log_holds_erased:
             log.info("db: write-ahead log still in use; emptied at the next cleanup")
+
+
+def finish_scrub():
+    """Empty the log if a reader was in the way the last time."""
+    global _log_holds_erased
+    with _lock:
+        if _log_holds_erased:
+            _log_holds_erased = not _checkpoint(conn())
 
 
 def compact():

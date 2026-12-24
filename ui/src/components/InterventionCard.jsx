@@ -13,14 +13,15 @@ export function Cites({ sources, onDoc, onUtt }) {
         <span className="chev">{open ? '▾' : '▸'}</span>{T('cites')} <span className="n">{mats.length + utts.length}</span>
       </span>
       {open && mats.map((m) => (
-        <span key={'m' + m.id} className="cite doc"
-              onClick={() => onDoc ? onDoc(m) : window.open(`/api/context/${m.id}/view`, '_blank')}>
+        <span key={'m' + (m.id ?? m.name)} className="cite doc"
+              onClick={() => { if (m.id != null) onDoc ? onDoc(m) : window.open(`/api/context/${m.id}/view`, '_blank') }}>
           📄 {m.name}
         </span>
       ))}
       {open && utts.map((u) => (
-        <span key={'u' + u.uid} className="cite utt"
+        <span key={'u' + (u.uid ?? u.text)} className="cite utt"
               onClick={() => {
+                if (u.uid == null) return
                 if (onUtt) return onUtt(u.uid)
                 const el = document.getElementById(`utt-${u.uid}`)
                 if (el) { el.scrollIntoView({ block: 'center', behavior: 'smooth' }); el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 1600) }

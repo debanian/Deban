@@ -122,3 +122,11 @@ test('earlier meetings are described in full, and copies that stay are named', (
     }
   }
 })
+
+test('erasing says what cannot be removed, and the one-off tidying is announced', () => {
+  const must = { en: [/another meeting also uses/, /already sent to your AI provider/], ja: [/ほかの会議でも使っている/, /すでに AI 事業者に送信した/], zh: [/别的会议也在用/, /已经发给 AI 服务商/], 'zh-Hant': [/其他會議也在使用/, /已經傳送給 AI 服務供應商/] }
+  for (const [lang, patterns] of Object.entries(must)) {
+    for (const pattern of patterns) assert.match(CONSENT_STRINGS[lang].purgeKeeps, pattern, lang)
+    assert.ok(CONSENT_STRINGS[lang].tidying.length > 10, lang)
+  }
+})
