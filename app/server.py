@@ -708,7 +708,10 @@ def context_view(cid: int):
     if row["type"] == "text" or not (p and p.exists()):
         text = ctx_files.get_text(cid)
     elif row["type"] in ("md", "markdown", "txt"):
-        text = p.read_text(errors="replace")
+        try:
+            text = ctx_files.parse_file(p)
+        except ValueError:  # added by an earlier version; show what was stored
+            text = ctx_files.get_text(cid)
     else:
         text = ctx_files.parse_file(p)
     import html as _html
