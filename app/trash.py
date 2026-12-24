@@ -123,10 +123,12 @@ def _purge(trash_id: int, store=None):
     for f in json.loads(r["files"] or "[]"):
         if f not in used:
             pathlib.Path(f).unlink(missing_ok=True)
+    payload = json.loads(r["payload"])
     if r["kind"] == "meeting":
-        erase.forget_meeting(r["ref_id"], json.loads(r["payload"]), speakers=store)
+        erase.forget_meeting(r["ref_id"], payload, speakers=store)
     elif r["kind"] == "context":
-        erase.forget_document(r["ref_id"])
+        erase.forget_document(r["ref_id"], (payload.get("contexts") or [{}])[0].get("name", ""),
+                              [c["text"] for c in payload.get("context_chunks", [])])
     return True
 
 

@@ -10,7 +10,7 @@
 - The log no longer contains meeting text, speaker names or AI answers. Logs written by earlier versions are deleted the first time this version starts.
 - When every alert type is turned off, nothing is sent to the AI provider to judge alerts.
 - Telemetry of the bundled Hugging Face library is turned off.
-- Erasing from Recently deleted now overwrites the data in the database file and also removes what follow-up meetings carried over, quoted excerpts and saved meeting briefs. The first start of this version clears what earlier erasing left behind and rewrites the database; briefs of meetings that no longer exist are moved to Recently deleted.
+- Erasing from Recently deleted now overwrites the data in the database file and also removes what follow-up meetings carried over, quoted excerpts and saved meeting briefs. A brief that another meeting also uses is kept. The first start of this version clears what earlier erasing left behind, where that can be told for certain, and rewrites the database, which can take a few minutes with a lot of history. Imported meetings now point at the right documents and meetings in their sources.
 - Erasing a document no longer deletes the file of the same document uploaded again, and restoring a meeting brings back your commitments and missed alerts.
 - Nothing is sent to an AI provider before you have read the notice, including the check at start-up and “Test connection”.
 - The speaker recognition model is downloaded only after you agree to speaker recognition.

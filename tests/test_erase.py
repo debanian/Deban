@@ -1,9 +1,11 @@
 """Erasing for good: nothing of it may be left in the database, its log or a new backup."""
+import os
 import pathlib
+import subprocess
 import tempfile
 import unittest
 
-from test_data_layer import run
+from test_data_layer import PY, ROOT, run
 
 # Real code paths as far as they go without audio or a model: meetings are
 # started by the pipeline, so digests and saved briefs have their real shape.
@@ -40,6 +42,9 @@ def finish():
 def say(mid, speaker, text):
     return db.insert("utterances", {"meeting_id": mid, "speaker_id": speaker, "start_time": 1, "ts": time.time(), "text": text})
 
+def usage(mid):
+    db.insert("llm_calls", {"ts": db.now(), "meeting_id": mid, "role": "opportunity"})
+
 def alert(mid, doc, uid):
     pipeline.reasoning._last_chunks = files.retrieve("budget planning", meeting_id=pipeline.meeting_id or mid)
     sources = pipeline.reasoning._resolve_sources({"sources": {"materials": ["M1"], "utterances": [uid]}}, mid)
@@ -60,7 +65,8 @@ def names(sql):
 TWO_MEETINGS = """
 person = db.insert("speakers", {"name": "ZZPERSON", "count": 1, "created_at": db.now(), "embedding": VOICE})
 pipeline.speakers.reload()
-doc = upload("ZZDOCNAME.md", "budget planning ZZDOCTEXT paragraph 龘麤鱻")
+doc = upload("ZZDOCNAME.md", "budget planning ZZDOCTEXT paragraph")
+db.insert("context_chunks", {"context_id": doc, "seq": 1, "text": "budget planning 龘麤鱻"})
 pipeline.start_meeting(context_ids=[doc], brief="ZZBRIEF1 budget planning", participants=[person])
 first = pipeline.meeting_id
 uid = say(first, person, "budget planning ZZSAID1 line 靐齉爩")
@@ -187,6 +193,7 @@ db.execute("DELETE FROM contexts")
 db.execute("INSERT INTO meetings (id, title, started_at, created_at, status) VALUES (1, 'kept', 1, 1, 'done')")
 db.execute("UPDATE meetings SET prev_meeting_id=99, series_digest='Previous meeting: ZZORPHAN' WHERE id=1")
 db.execute("INSERT INTO meeting_contexts (meeting_id, context_id, name) VALUES (1, 98, 'ZZLINK')")
+db.insert("llm_calls", {"ts": 1, "meeting_id": 1, "role": "opportunity"})   # recorded on this computer
 db.insert("interventions", {"meeting_id": 1, "type": "RESPOND", "created_at": 1, "sources": db.to_json(
     {"materials": [{"id": 97, "name": "ZZSOURCE"}], "utterances": [{"uid": 5, "mid": 99, "text": "ZZQUOTE"}]})})
 brief = db.insert("contexts", {"name": "会议简介 01-02 03:04", "type": "text", "created_at": 1})
@@ -207,9 +214,9 @@ print(json.dumps({"before": before, "done": done, "after": found(MARKERS), "libr
         self.assertEqual(len(out["before"]), 5)
         self.assertTrue(out["done"])
         self.assertEqual(out["after"], [])
-        self.assertEqual(out["library"], ["my notes"])
-        # The orphaned brief can still be recovered for 30 days.
-        self.assertEqual(out["recently_deleted"], ["会议简介 01-02 03:04"])
+        # A brief without a meeting may have come with an import: it stays.
+        self.assertEqual(sorted(out["library"]), ["my notes", "会议简介 01-02 03:04"])
+        self.assertEqual(out["recently_deleted"], [])
         self.assertTrue(out["marker"] and out["again"])
 
     def test_without_room_to_compact_it_is_tried_again_later(self):
@@ -224,6 +231,187 @@ second = [erase.clean_up_after_earlier_versions(), found(MARKERS)]
 print(json.dumps([first, sound, second]))
 """)
         self.assertEqual(out, [[False, False], {"integrity_check": "ok"}, [True, []]])
+
+
+class PeriodicTests(Case):
+    def test_the_periodic_pass_only_works_when_there_is_something_and_no_meeting(self):
+        out = self.run_app("""
+import threading
+scrubs, real = [], db.scrub_deleted
+db.scrub_deleted = lambda: (scrubs.append(1), real())
+pipeline._clear_expired()
+nothing = len(scrubs)
+doc = upload("a.txt", "expired")
+client.delete(f"/api/context/{doc}")
+db.execute("UPDATE trash SET deleted_at=0")
+pipeline.start_meeting()
+worker = threading.Thread(target=pipeline._clear_expired, kwargs={"wait": 0.05}, daemon=True)
+worker.start()
+time.sleep(0.5)
+during = [len(scrubs), len(trash.list_items())]
+finish()
+worker.join(5)
+print(json.dumps([nothing, during, [len(scrubs), len(trash.list_items())]]))
+""")
+        self.assertEqual(out, [0, [0, 1], [1, 0]])
+
+
+# A follow-up pair made on "another computer", with ids that will not fit here.
+EXPORT = """
+from app import exporter
+db.conn().execute("PRAGMA foreign_keys=ON")
+for i in range(7):
+    db.execute("DELETE FROM contexts WHERE id=?", (upload(f"pad{i}.txt", f"padding {i}"),))
+db.insert("meetings", {"title": "pad", "started_at": 1, "created_at": 1})
+db.conn().execute("UPDATE sqlite_sequence SET seq=500 WHERE name IN ('meetings', 'utterances')")
+db.conn().commit()
+db.execute("DELETE FROM meetings WHERE title='pad'")
+doc = upload("ZZDOCNAME.txt", "budget planning ZZDOCTEXT paragraph")
+pipeline.start_meeting(context_ids=[doc])
+first = pipeline.meeting_id
+uid = say(first, -1, "budget planning ZZSAID1")
+alert(first, doc, uid)
+finish()
+db.execute("UPDATE meetings SET title='ZZTITLE1', summary=? WHERE id=?", (db.to_json([{"text": "ZZSUMMARY1"}]), first))
+pipeline.start_meeting(context_ids=[doc], prev_meeting_id=first)
+second = pipeline.meeting_id
+db.execute("UPDATE meetings SET title='follow-up' WHERE id=?", (second,))
+alert(second, doc, uid)
+finish()
+exporter.export_archive(data / "move.deban")
+print(json.dumps({"archive": str(data / "move.deban"), "doc": doc, "first": first}))
+"""
+
+# The new computer already has meetings and documents, so nothing keeps its number.
+HERE = """
+from app import exporter
+for i in range(3):
+    upload(f"mine{i}.txt", f"my own document {i}")
+    db.insert("meetings", {"title": f"mine{i}", "started_at": 1, "created_at": 1, "status": "done"})
+exporter.import_archive(ARCHIVE)
+
+def ids():
+    one = lambda sql: (db.query_one(sql) or {}).get("id")
+    return (one("SELECT id FROM meetings WHERE title='ZZTITLE1'"), one("SELECT id FROM meetings WHERE title='follow-up'"),
+            one("SELECT id FROM contexts WHERE name='ZZDOCNAME.txt'"))
+def entries():
+    rows = db.query("SELECT sources FROM interventions WHERE meeting_id=?", (ids()[1],))
+    s = json.loads(rows[0]["sources"])
+    return [[m["id"] for m in s["materials"]], [u["mid"] for u in s["utterances"]]]
+def erase_items(meeting=None, document=None):
+    if meeting is not None:
+        client.delete(f"/api/meeting/{meeting}")
+        client.delete("/api/trash?kind=meeting")
+    if document is not None:
+        client.delete(f"/api/context/{document}")
+        client.delete("/api/trash?kind=context")
+
+def as_an_earlier_version_imported_it():
+    db.execute("UPDATE interventions SET sources=?", (db.to_json(
+        {"materials": [{"id": OLD_DOC, "name": "ZZDOCNAME.txt", "snippet": "budget planning ZZDOCTEXT paragraph"}],
+         "utterances": [{"uid": 501, "mid": OLD_FIRST, "text": "budget planning ZZSAID1"}]}),))
+"""
+LEFT = {m: m.encode() for m in ("ZZDOCTEXT", "ZZDOCNAME", "ZZSAID1", "ZZTITLE1", "ZZSUMMARY1")}
+
+
+class ImportTests(unittest.TestCase):
+    def move(self, code):
+        with tempfile.TemporaryDirectory() as there, tempfile.TemporaryDirectory() as here:
+            made = run(PRELUDE + EXPORT, pathlib.Path(there))
+            setup = f"ARCHIVE, OLD_DOC, OLD_FIRST = {made['archive']!r}, {made['doc']}, {made['first']}\n"
+            return run(PRELUDE + setup + HERE + code, pathlib.Path(here))
+
+    def test_an_import_is_renumbered_and_survives_the_first_start(self):
+        out = self.move("""
+first, second, doc = ids()
+before = entries()
+erase.clean_up_after_earlier_versions()
+print(json.dumps({"ids": [first, doc], "old": [OLD_FIRST, OLD_DOC], "before": before, "after": entries(),
+                  "linked": db.query_one("SELECT prev_meeting_id p FROM meetings WHERE id=?", (second,))["p"] == first}))
+""")
+        first, doc = out["ids"]
+        self.assertNotEqual(out["ids"], out["old"])
+        self.assertEqual(out["before"], [[doc], [first]])
+        self.assertEqual(out["after"], out["before"])
+        self.assertTrue(out["linked"])
+
+    def test_erasing_imported_items_leaves_nothing_of_them(self):
+        out = self.move(f"""
+first, second, doc = ids()
+db.execute("UPDATE utterances SET text='edited since the alert' WHERE meeting_id=?", (first,))
+erase_items(first, doc)
+print(json.dumps({{"entries": entries(), "found": found({{m: m.encode() for m in {tuple(LEFT)!r}}})}}))
+""")
+        self.assertEqual(out, {"entries": [[], []], "found": []})
+
+    def test_after_an_old_import_the_first_start_keeps_every_source(self):
+        out = self.move("""
+as_an_earlier_version_imported_it()
+erase.clean_up_after_earlier_versions()
+print(json.dumps([entries(), [OLD_DOC], [OLD_FIRST]]))
+""")
+        self.assertEqual(out[0], [out[1], out[2]])
+
+    def test_after_an_old_import_erasing_the_items_still_removes_their_words(self):
+        out = self.move(f"""
+as_an_earlier_version_imported_it()
+first, second, doc = ids()
+erase_items(first, doc)
+print(json.dumps({{"entries": entries(), "found": found({{m: m.encode() for m in {tuple(LEFT)!r}}})}}))
+""")
+        self.assertEqual(out, {"entries": [[], []], "found": []})
+
+    def test_an_unrelated_item_with_the_old_number_takes_nothing_with_it(self):
+        out = self.move("""
+as_an_earlier_version_imported_it()
+# Something unrelated here happens to carry the numbers the other computer used.
+db.insert("meetings", {"id": OLD_FIRST, "title": "unrelated", "started_at": 1, "created_at": 1, "status": "done"})
+unrelated_uid = say(OLD_FIRST, -1, "nothing to do with it")
+if not db.query_one("SELECT 1 x FROM contexts WHERE id=?", (OLD_DOC,)):
+    db.insert("contexts", {"id": OLD_DOC, "name": "unrelated", "type": "text", "created_at": 1})
+assert OLD_DOC != ids()[2] and OLD_FIRST != ids()[0]
+erase_items(OLD_FIRST, OLD_DOC)
+print(json.dumps([entries(), [OLD_DOC], [OLD_FIRST]]))
+""")
+        self.assertEqual(out[0], [out[1], out[2]])
+
+
+# Ends the process partway through the one-off rewrite, as quitting would.
+KILL_DURING = """
+import os, sys
+for i in range(3000):
+    db.conn().execute("INSERT INTO utterances (meeting_id, speaker_id, start_time, ts, text) VALUES (1, -1, ?, 1, ?)", (i, f"line {i} " * 20))
+db.conn().commit()
+step = sys.argv[1] if len(sys.argv) > 1 else STEP
+def watch(statement):
+    if statement.startswith(step):
+        db.conn().set_progress_handler(lambda: os._exit(9), 200)
+db.conn().set_trace_callback(watch)
+print(json.dumps("started"), flush=True)
+erase.clean_up_after_earlier_versions()
+os._exit(0)   # not reached: the handler ends the process first
+"""
+
+
+class InterruptTests(unittest.TestCase):
+    def test_quitting_during_the_rewrite_loses_nothing(self):
+        for step in ("INSERT INTO utterances_fts", "VACUUM"):
+            with self.subTest(step=step), tempfile.TemporaryDirectory() as data_dir:
+                code = PRELUDE + """
+db.execute("INSERT INTO meetings (id, title, started_at, created_at, status) VALUES (1, 'kept', 1, 1, 'done')")
+""" + f"STEP = {step!r}\n" + KILL_DURING
+                killed = subprocess.run([PY, "-c", code], cwd=ROOT, env={**os.environ, "MC_DATA_DIR": data_dir},
+                                        capture_output=True, text=True, timeout=120)
+                self.assertEqual(killed.returncode, 9, killed.stderr[-800:])
+                out = run(PRELUDE + """
+marker = (data / "erased-data-cleared").exists()
+sound = db.query_one("PRAGMA integrity_check")["integrity_check"]
+count = db.query_one("SELECT COUNT(*) c FROM utterances")["c"]
+again = erase.clean_up_after_earlier_versions()
+found_again = db.query_one("SELECT COUNT(*) c FROM utterances_fts WHERE utterances_fts MATCH 'line'")["c"]
+print(json.dumps([marker, sound, count, again, found_again]))
+""", pathlib.Path(data_dir))
+                self.assertEqual(out, [False, "ok", 3000, True, 3000])
 
 
 class SpeakerModelTests(Case):
