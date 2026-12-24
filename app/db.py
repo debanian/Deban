@@ -286,6 +286,8 @@ def conn():
                 if had_tables:
                     log.info("db: schema migrated v%s → v%s", uv, SCHEMA_VERSION)
             _conn.commit()
+            if uv < SCHEMA_VERSION and had_tables:
+                prune_upgrade_backups()  # only once the upgrade has succeeded
         return _conn
 
 
@@ -413,6 +415,67 @@ def to_json(v):
 
 
 BACKUP_KEEP = 10
+UPGRADE_KEEP = 2
+_backup_lock = threading.RLock()
+
+
+def _periodic_backups():
+    return sorted((DATA_DIR / "backups").glob("db-*.sqlite"))
+
+
+def _upgrade_backups():
+    """Copies made before a database upgrade, oldest first."""
+    # The name ends with the time it was made; the version before it does not sort.
+    return sorted((DATA_DIR / "backups").glob("pre-migrate-*.sqlite"), key=lambda p: p.stem[-15:])
+
+
+def _cleanup_marker():
+    return DATA_DIR / "backup-cleanup-agreed"
+
+
+def backup_summary():
+    def size(paths):
+        total = 0
+        for p in paths:
+            try:
+                total += p.stat().st_size
+            except OSError:
+                pass
+        return {"count": len(paths), "bytes": total}
+
+    return {"periodic": size(_periodic_backups()), "upgrade": size(_upgrade_backups()),
+            "upgrade_keep": UPGRADE_KEEP, "cleanup_agreed": _cleanup_marker().exists()}
+
+
+def _remove(paths):
+    failed = 0
+    for p in paths:
+        try:
+            p.unlink(missing_ok=True)
+        except OSError:
+            failed += 1
+    return failed
+
+
+def prune_upgrade_backups():
+    """Keep the newest pre-upgrade copies. Nothing is removed until the user has agreed once."""
+    with _backup_lock:
+        if not _cleanup_marker().exists():
+            return 0
+        return _remove(_upgrade_backups()[:-UPGRADE_KEEP])
+
+
+def agree_to_backup_cleanup():
+    with _backup_lock:
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+        _cleanup_marker().write_text("1")
+        return prune_upgrade_backups()
+
+
+def delete_backups():
+    """Every automatic copy, because the user asked. Returns how many could not be removed."""
+    with _backup_lock:
+        return _remove([*_periodic_backups(), *_upgrade_backups()])
 
 
 def backup(reason="periodic"):
@@ -421,18 +484,17 @@ def backup(reason="periodic"):
     bdir = DATA_DIR / "backups"
     bdir.mkdir(parents=True, exist_ok=True)
     dest = bdir / f"db-{_dt.datetime.now():%Y%m%d-%H%M}.sqlite"
-    if dest.exists():
-        return dest
-    src = sqlite3.connect(DATA_DIR / "database.sqlite")
-    try:
-        dst = sqlite3.connect(dest)
+    with _backup_lock:
+        if dest.exists():
+            return dest
+        src = sqlite3.connect(DATA_DIR / "database.sqlite")
         try:
-            src.backup(dst)
+            dst = sqlite3.connect(dest)
+            try:
+                src.backup(dst)
+            finally:
+                dst.close()
         finally:
-            dst.close()
-    finally:
-        src.close()
-    olds = sorted(bdir.glob("db-*.sqlite"))
-    for p in olds[:-BACKUP_KEEP]:
-        p.unlink(missing_ok=True)
+            src.close()
+        _remove(_periodic_backups()[:-BACKUP_KEEP])
     return dest

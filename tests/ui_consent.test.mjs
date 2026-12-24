@@ -68,6 +68,13 @@ test('a choice that cannot be saved does not count', async () => {
   assert.equal(await voiceprintChoice(failing), null)
 })
 
+test('backup texts name the number of copies that are kept', () => {
+  for (const [lang, strings] of Object.entries(CONSENT_STRINGS)) {
+    for (const key of ['backupsKeepNewest', 'backupsKeepNewestConfirm', 'backupsKeeping']) assert.match(strings[key](2), /2/, `${lang}.${key}`)
+    assert.match(strings.backupsUpgrade(3, '1.5 MB'), /3.*1\.5 MB/, lang)
+  }
+})
+
 test('every text exists in the four interface languages', () => {
   const keys = Object.keys(CONSENT_STRINGS.en).sort()
   for (const lang of ['ja', 'zh', 'zh-Hant']) {

@@ -1118,6 +1118,23 @@ def about():
             "data_dir": str(config.DATA_DIR)}
 
 
+@app.get("/api/backups")
+def backups_summary():
+    return db.backup_summary()
+
+
+@app.post("/api/backups/delete")
+def backups_delete():
+    failed = db.delete_backups()
+    return {**db.backup_summary(), "failed": failed}
+
+
+@app.post("/api/backups/keep-newest")
+def backups_keep_newest():
+    failed = db.agree_to_backup_cleanup()
+    return {**db.backup_summary(), "failed": failed}
+
+
 @app.get("/api/export")
 def export_all(meetings: str = "", voiceprints: int = 0):
     from . import exporter

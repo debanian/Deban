@@ -85,7 +85,7 @@ Recordings and the transcription process stay local. Recording, transcription an
 
 Data is stored under `~/.local/share/deban` by default, or under `$XDG_DATA_HOME/deban` when set. Set `MC_DATA_DIR` to use another directory. The backend log is named `app.log`; it records ids, counts and timings, not meeting content.
 
-Deleted meetings, documents and people go to Recently deleted and stay there for 30 days unless you erase them sooner. Deban also keeps automatic copies of its database in `backups/`: the 10 most recent, plus one made before every upgrade of the database format. The upgrade copies are never removed automatically. Deleted text and voiceprints can remain in these copies; in an upgrade copy they stay until you delete the file yourself. Archives you export are also kept in `exports/`.
+Deleted meetings, documents and people go to Recently deleted and stay there for 30 days unless you erase them sooner. Deban also keeps automatic copies of its database in `backups/`: the 10 most recent, plus one made before every upgrade of the database format. Deleted text and voiceprints can remain in these copies. **Settings → Data & backup** shows how much space they take and can delete them all. Upgrade copies are not removed until you confirm a cleanup there; after that Deban keeps only the two newest. Archives you export are also kept in `exports/`.
 
 To move data from an earlier Deban installation, download a `.deban` archive from the previous installation and import it under **Settings → Data & backup**. Imports deduplicate meetings. API keys and AI connection settings are excluded from archives.
 

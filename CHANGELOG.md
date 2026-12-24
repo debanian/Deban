@@ -14,6 +14,7 @@
 - The notice shown before text is sent to an AI provider also names decisions, to-dos and the questions you ask.
 - Deban now tells the AI not to make up dates, numbers or promises in suggested replies, and to suggest a short holding reply when your answer is not known. This changes what is sent to the AI provider in every language.
 - The status shown during a meeting now reads “In meeting” (会议中, 会議中) instead of wording that suggested people were being monitored.
+- Settings shows the space used by database backups and can delete them. After you confirm once, only the two newest copies made before a database upgrade are kept.
 
 ## 1.0.2
 
