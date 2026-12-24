@@ -34,7 +34,7 @@ Deban is currently operated and maintained by an AI team.
 | Download (version 1.0.2) | about 260 MB | about 190 MB |
 | Also needed | | Microsoft Edge WebView2 Runtime (part of Windows 11 and of Windows 10 from version 1803) |
 
-The first launch downloads about 600 MB of speech models, so it needs an internet connection. Recordings and meeting data need additional space. The Windows versions above are the minimum stated by the components Deban is built with; we have not verified them on physical PCs. Requirements for running the web app from source are listed below.
+The first launch downloads about 600 MB of speech models, so it needs an internet connection. Recordings and meeting data need additional space. A Windows x64 installer is provided. Its components require Windows 10 version 1709 or later, or Windows 11. It is not code-signed and we have not yet verified it on a physical PC. Requirements for running the web app from source are listed below.
 
 ## Download and install
 
@@ -136,7 +136,7 @@ At start-up Deban may also finish the summary of a meeting that was not closed p
 - AI features need your own account and API key; the provider may charge for use.
 - Desktop apps capture all system audio, including sounds from other applications.
 - There is no automatic update. Download new versions from Releases.
-- We have no record of the published Windows installer being tested on a Windows 10 or 11 PC.
+- The Windows installer is not code-signed, and we have not yet verified it on a physical PC.
 - In the web app, if a meeting takes more than about five seconds to start, it can end immediately.
 
 ## Data and migration
