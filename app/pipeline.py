@@ -9,7 +9,7 @@ import time
 
 import numpy as np
 
-from . import config, consent, db, explain, meetings, localization
+from . import config, consent, db, erase, explain, localization, meetings
 from .asr import ASR, GREETING_RE as _GREETING_RE, STOCK_RE as _STOCK_RE
 from .audio.base import SAMPLE_RATE
 from .context import glossary
@@ -201,6 +201,7 @@ class Pipeline:
         self.speaker_recognition_ready = False
         self.speaker_recognition_error = ""
         self.boot_error = None
+        self.tidying = False  # rewriting the database once; it can take minutes
 
     def boot(self):
         threading.Thread(target=self.llm.verify_saved, daemon=True).start()
@@ -219,6 +220,28 @@ class Pipeline:
             except Exception:
                 pass
 
+    def _clean_up_once(self):
+        if not erase.needs_clean_up():
+            return
+        # Said first: the database is unavailable while it is rewritten, and the
+        # window must not look stuck.
+        self.tidying = True
+        self._pub_state()
+        try:
+            erase.clean_up_after_earlier_versions()
+        finally:
+            self.tidying = False
+            self._pub_state()
+
+    def _clear_expired(self, wait=60):
+        """Erase what has been in Recently deleted long enough. It holds the
+        database for a moment, so not while a meeting runs or is being saved."""
+        from . import trash
+        while self.state != "idle" or self.archiving_ids:
+            time.sleep(wait)
+        trash.purge_expired(store=self.speakers)  # rewrites the index only if it erased
+        db.finish_scrub()
+
     def _boot(self):
         orphans = []
         for m in db.query("SELECT id, started_at FROM meetings WHERE status='live'"):
@@ -227,7 +250,9 @@ class Pipeline:
             ended = (last and last["t"]) or m["started_at"]
             n = db.query_one("SELECT COUNT(*) c FROM utterances WHERE meeting_id=?", (m["id"],))["c"]
             if n == 0:
+                links = db.query("SELECT context_id FROM meeting_contexts WHERE meeting_id=?", (m["id"],))
                 db.execute("DELETE FROM meetings WHERE id=?", (m["id"],))
+                erase.forget_meeting(m["id"], {"meeting_contexts": links}, speakers=self.speakers)
                 continue
             title = self._fallback_title(datetime.datetime.fromtimestamp(m["started_at"]), orphan=True)
             db.execute("""UPDATE meetings SET status='done', ended_at=?, duration=?, title=?
@@ -243,6 +268,7 @@ class Pipeline:
         except Exception:
             log.exception("memory backfill failed")
         from . import trash as _trash
+        self._clean_up_once()
         def _trash_loop():
             while True:
                 try:
@@ -251,7 +277,7 @@ class Pipeline:
                 except Exception:
                     log.exception("db backup failed")
                 try:
-                    _trash.purge_expired()
+                    self._clear_expired()
                 except Exception:
                     log.exception("trash purge failed")
                 time.sleep(6 * 3600)
@@ -290,7 +316,8 @@ class Pipeline:
                     finally:
                         self.asr_loading = False
                         self._pub_state()
-                if not self.speaker_recognition_ready:
+                # Not fetched for someone who has not agreed to speaker recognition.
+                if not self.speaker_recognition_ready and consent.voiceprint_allowed():
                     try:
                         self.speakers.load_model()
                         self.speaker_recognition_ready = True
@@ -387,7 +414,7 @@ class Pipeline:
                 "state": self.state, "meeting_id": self.meeting_id,
                 "ai_notice_pending": self.llm.notice_pending,
                 "ready": self.can_record, "asr_loading": self.asr_loading, "asr_error": self.asr_error,
-                "boot_error": self.boot_error, "llm_on": self.llm.available,
+                "boot_error": self.boot_error, "llm_on": self.llm.available, "tidying": self.tidying,
                 "started_at": self.meeting_started,
                 "title": self.live_title(),
                 "translate": self.cur_translate, "mic": self.cur_mic,
@@ -859,7 +886,7 @@ class Pipeline:
 
     def _pub_state(self):
         bus.publish({"type": "state", "mode": self.state, "ready": self.can_record, "asr_loading": self.asr_loading, "asr_error": self.asr_error,
-                     "boot_error": self.boot_error,
+                     "boot_error": self.boot_error, "tidying": self.tidying,
                      "meeting_id": self.meeting_id, "llm_on": self.llm.available,
                      "ai_notice_pending": self.llm.notice_pending,
                      "translate": self.cur_translate, "mic": self.cur_mic,

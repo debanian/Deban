@@ -4,7 +4,7 @@ import logging
 import pathlib
 import time
 
-from . import db
+from . import db, erase
 
 log = logging.getLogger("trash")
 
@@ -40,7 +40,7 @@ def trash_meeting(mid: int):
     payload = {"meetings": [_row(m)]}
     files = []
     for t in ("utterances", "topics", "interventions", "meeting_contexts",
-              "meeting_participants", "audio_segments", "meeting_anon_labels"):
+              "meeting_participants", "audio_segments", "meeting_anon_labels", "my_facts", "near_misses"):
         payload[t] = [_row(r) for r in db.query(f"SELECT * FROM {t} WHERE meeting_id=?", (mid,))]
     if m["audio_path"]:
         files.append(m["audio_path"])
@@ -89,7 +89,7 @@ def restore(trash_id: int, store=None):
     payload = json.loads(r["payload"])
     order = ("meetings", "contexts", "speakers", "utterances", "topics", "interventions",
              "meeting_contexts", "meeting_participants", "audio_segments",
-             "meeting_anon_labels", "context_chunks")
+             "meeting_anon_labels", "context_chunks", "my_facts", "near_misses")
     try:
         for table in order:
             for row in payload.get(table, []):
@@ -104,29 +104,55 @@ def restore(trash_id: int, store=None):
     return {"ok": True, "kind": r["kind"]}
 
 
-def purge_one(trash_id: int):
+def _files_in_use():
+    """Files something else still needs. The same document uploaded again is
+    stored under the same name as the copy waiting to be erased."""
+    used = {r["path"] for r in db.query("SELECT path FROM contexts UNION SELECT path FROM audio_segments")}
+    used |= {r["audio_path"] for r in db.query("SELECT audio_path FROM meetings")}
+    for r in db.query("SELECT files FROM trash"):
+        used |= set(json.loads(r["files"] or "[]"))
+    return used
+
+
+def _purge(trash_id: int, store=None):
     r = db.query_one("SELECT * FROM trash WHERE id=?", (trash_id,))
     if not r:
         return False
-    for f in json.loads(r["files"] or "[]"):
-        pathlib.Path(f).unlink(missing_ok=True)
     db.execute("DELETE FROM trash WHERE id=?", (trash_id,))
+    used = _files_in_use()
+    for f in json.loads(r["files"] or "[]"):
+        if f not in used:
+            pathlib.Path(f).unlink(missing_ok=True)
+    payload = json.loads(r["payload"])
+    if r["kind"] == "meeting":
+        erase.forget_meeting(r["ref_id"], payload, speakers=store)
+    elif r["kind"] == "context":
+        erase.forget_document(r["ref_id"], (payload.get("contexts") or [{}])[0].get("name", ""),
+                              [c["text"] for c in payload.get("context_chunks", [])])
     return True
 
 
-def purge_kind(kind: str):
-    rows = db.query("SELECT id FROM trash WHERE kind=?", (kind,))
-    for r in rows:
-        purge_one(r["id"])
-    return len(rows)
+def purge_one(trash_id: int, store=None):
+    done = _purge(trash_id, store)
+    if done:
+        db.scrub_deleted()
+    return done
 
 
-def purge_expired():
+def _purge_all(rows, store=None):
+    n = sum(1 for r in rows if _purge(r["id"], store))
+    if n:
+        db.scrub_deleted()
+    return n
+
+
+def purge_kind(kind: str, store=None):
+    return _purge_all(db.query("SELECT id FROM trash WHERE kind=?", (kind,)), store)
+
+
+def purge_expired(store=None):
     cutoff = db.now() - RETENTION_DAYS * 86400
-    n = 0
-    for r in db.query("SELECT id FROM trash WHERE deleted_at < ?", (cutoff,)):
-        purge_one(r["id"])
-        n += 1
+    n = _purge_all(db.query("SELECT id FROM trash WHERE deleted_at < ?", (cutoff,)), store)
     if n:
         log.info("trash: purged %d expired item(s)", n)
     return n

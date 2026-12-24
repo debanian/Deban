@@ -41,7 +41,7 @@ npm --prefix ui run build
 uv run --frozen python main.py
 ```
 
-Open [http://127.0.0.1:8765](http://127.0.0.1:8765). The first launch downloads local speech and speaker models from Hugging Face; allow about 600 MB for models and additional space for dependencies and recordings. The server listens on loopback.
+Open [http://127.0.0.1:8765](http://127.0.0.1:8765). The first launch downloads the speech model from Hugging Face, and the speaker model is downloaded once you turn speaker recognition on; allow about 600 MB for models and additional space for dependencies and recordings. The server listens on loopback.
 
 ## Desktop builds
 
@@ -76,7 +76,7 @@ AI features send the following to the selected provider, where relevant:
 
 - transcript text, with speaker names
 - the meeting brief, your glossary and your profile
-- excerpts from the documents you selected for that meeting, and no others
+- excerpts from the documents you selected for that meeting, and no others, with their file names or titles
 - from an earlier meeting you continue: its summary, decisions, to-dos and your notes
 - things you said or committed to in earlier meetings, with those meetings' titles and dates
 - questions you ask about a meeting
@@ -87,7 +87,7 @@ Recordings and the transcription process stay local. Recording, transcription an
 
 Data is stored under `~/.local/share/deban` by default, or under `$XDG_DATA_HOME/deban` when set. Set `MC_DATA_DIR` to use another directory. The backend log is named `app.log`; it records ids, counts and timings, not meeting content.
 
-Deleted meetings, documents and people go to Recently deleted and stay there for 30 days unless you erase them sooner. Deban also keeps automatic copies of its database in `backups/`: the 10 most recent, plus one made before every upgrade of the database format. The upgrade copies are never removed automatically. Deleted text and voiceprints can remain in these copies; in an upgrade copy they stay until you delete the file yourself. Archives you export are also kept in `exports/`.
+Deleted meetings, documents and people go to Recently deleted and stay there for 30 days unless you erase them sooner. Erasing a meeting or document there also removes what follow-up meetings carried over from it, excerpts quoted by alerts and the brief saved to the library. Wording that the AI repeated in other meetings' summaries and alerts, and names written into meeting records, remain, as does a saved brief that another meeting also uses. Deban also keeps automatic copies of its database in `backups/`: the 10 most recent, plus one made before every upgrade of the database format. Deleted text and voiceprints can remain in these copies. **Settings → Data & backup** shows how much space they take and can delete them all. Upgrade copies are not removed until you confirm a cleanup there; after that Deban keeps only the two newest. Archives you export are also kept in `exports/`.
 
 To move data from an earlier Deban installation, download a `.deban` archive from the previous installation and import it under **Settings → Data & backup**. Imports deduplicate meetings. API keys and AI connection settings are excluded from archives.
 

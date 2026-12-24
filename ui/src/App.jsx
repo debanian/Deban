@@ -60,6 +60,7 @@ export default function App() {
     if (window.__DEBAN_DESKTOP__ === true) api('/desktop/onboarding').then(value => setDesktopOnboarding(!value?.completed))
   }, [])
   const [aiPending, setAiPending] = useState(false)
+  const [tidying, setTidying] = useState(false)
   const showAiNotice = () => api('/consent', { quiet: true }).then((state) => { if (state?.ai) return aiNotice(state.ai) })
   // A connection saved before this notice existed: show it once the app is open.
   useEffect(() => { if (desktopOnboarding === false) showAiNotice() }, [desktopOnboarding])
@@ -154,6 +155,7 @@ export default function App() {
           if ('title' in ev) setLiveTitle(ev.title || '')
           if ('llm_on' in ev) setLlmOn(ev.llm_on !== false)
           if ('ai_notice_pending' in ev) setAiPending(!!ev.ai_notice_pending)
+          if ('tidying' in ev) setTidying(!!ev.tidying)
           if ('ready' in ev) setReady(ev.ready !== false && !ev.asr_loading)
           if (ev.boot_error) setBootError(ev.boot_error)
           if ('asr_error' in ev) setAsrError(ev.asr_error || '')
@@ -274,7 +276,7 @@ export default function App() {
     starting,
     start: async (opts) => {
       if (startingRef.current || capture.current) return
-      if (!ready) { flash(asrError ? 'modelFailed' : 'modelLoadingToast'); return }
+      if (!ready) { flash(tidying ? 'tidying' : asrError ? 'modelFailed' : 'modelLoadingToast'); return }
       startingRef.current = true
       setStarting(true)
       let candidate
@@ -435,6 +437,7 @@ export default function App() {
           {asrError && <div className="live-notice">{T('modelFailed')}
             {' '}<button onClick={async () => { setAsrError(''); await post('/models/prepare', {}) }}>{T('fatalRetry')}</button>
           </div>}
+          {tidying && <div className="live-notice" role="status" data-notice="tidying">{T('tidying')}</div>}
           {aiPending && <div className="live-notice">{T('aiNoticePending')}
             {' '}<button onClick={showAiNotice}>{T('aiNoticeShow')}</button>
           </div>}

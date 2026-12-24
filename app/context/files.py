@@ -4,6 +4,7 @@ import pathlib
 import re
 
 from .. import config, db
+from . import textfile
 
 log = logging.getLogger("context")
 
@@ -34,7 +35,7 @@ def parse_file(path: pathlib.Path) -> str:
                 if shape.has_text_frame:
                     parts.append(shape.text_frame.text)
         return "\n".join(parts)
-    return path.read_text(errors="replace")
+    return textfile.decode(path.read_bytes())
 
 
 def chunk_text(text: str):

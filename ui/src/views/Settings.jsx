@@ -6,6 +6,7 @@ import InfoTip from '../components/InfoTip.jsx'
 import TrashCard from '../components/TrashCard.jsx'
 import AISettings from '../components/AISettings.jsx'
 import { voiceprintChoice } from '../consent.js'
+import { modal } from '../components/Modal.jsx'
 
 function useSaved() {
   const [saved, setSaved] = useState(false)
@@ -236,11 +237,47 @@ export default function Settings({ mode, llmOn }) {
       )}
 
       {tab === 'data' && <Lock live={live}><DataCard /></Lock>}
+      {tab === 'data' && <Lock live={live}><BackupsCard /></Lock>}
       {tab === 'data' && <Lock live={live}><TrashCard /></Lock>}
     </div>
   )
 }
 
+
+const megabytes = (bytes) => `${(bytes / 1e6).toFixed(1)} MB`
+
+function BackupsCard() {
+  const [info, setInfo] = useState(null)
+  const [failed, setFailed] = useState(false)
+  useEffect(() => { api('/backups').then(setInfo) }, [])
+  const run = async (path, message, okText) => {
+    if (!await modal.confirm({ title: T('backupsTitle'), message, okText, danger: true })) return
+    const next = await post(path, {})
+    if (!next) return
+    setFailed(next.failed > 0)
+    setInfo(next)
+  }
+  if (!info) return null
+  const keep = info.upgrade_keep
+  return (
+    <div className="card set-card" data-setting="backups">
+      <h3>{T('backupsTitle')}</h3>
+      <div>{T('backupsAutomatic', info.periodic.count, megabytes(info.periodic.bytes))}</div>
+      <div>{T('backupsUpgrade', info.upgrade.count, megabytes(info.upgrade.bytes))}</div>
+      <div className="hint" style={{ margin: '6px 0 10px' }}>{T('backupsHint')}</div>
+      <div className="form-row">
+        <button className="ghost" data-action="delete-backups" disabled={!info.periodic.count && !info.upgrade.count}
+                onClick={() => run('/backups/delete', T('backupsDeleteConfirm'), T('backupsDelete'))}>{T('backupsDelete')}</button>
+        {!info.cleanup_agreed && info.upgrade.count > keep && (
+          <button className="ghost" data-action="keep-newest"
+                  onClick={() => run('/backups/keep-newest', T('backupsKeepNewestConfirm', keep), T('backupsDelete'))}>{T('backupsKeepNewest', keep)}</button>
+        )}
+      </div>
+      {info.cleanup_agreed && <div className="hint">{T('backupsKeeping', keep)}</div>}
+      {failed && <div className="hint warn">{T('backupsFailed')}</div>}
+    </div>
+  )
+}
 
 function DataCard() {
   const [about, setAbout] = useState(null)
