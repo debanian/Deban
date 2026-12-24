@@ -4,7 +4,7 @@ import { api } from '../api.js'
 import StartPanel from '../components/StartPanel.jsx'
 import { IcLive } from '../components/Icons.jsx'
 
-export default function Home({ mode, ctl, goHistory, llmOn }) {
+export default function Home({ mode, ctl, goHistory, llmOn, aiPending }) {
   const [list, setList] = useState([])
   useEffect(() => { api('/history').then((r) => setList(r || [])) }, [mode])
 
@@ -13,7 +13,7 @@ export default function Home({ mode, ctl, goHistory, llmOn }) {
       <div className="home-grid">
         <div className="card start-card">
           <h3><IcLive size={15} />{mode === 'idle' ? T('startMeeting') : T('listening')}</h3>
-          {mode === 'idle' ? <StartPanel onStart={ctl.start} starting={ctl.starting} llmOn={llmOn} /> : <div className="empty">{T('listening')}…</div>}
+          {mode === 'idle' ? <StartPanel onStart={ctl.start} starting={ctl.starting} llmOn={llmOn} aiPending={aiPending} /> : <div className="empty">{T('listening')}…</div>}
         </div>
         <div className="card recent-card">
           <h3>{T('recentMeetings')}</h3>

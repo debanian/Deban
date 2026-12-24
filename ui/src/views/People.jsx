@@ -11,7 +11,8 @@ export default function People() {
   const [q, setQ] = useState('')
   const [sort, setSort] = useState('name')
   const [me, setMe] = useState(null)
-  const reload = () => { api('/speakers').then((l) => setPeople(l || [])); api('/me').then((m) => setMe(m && !m.error ? m : null)) }
+  const [consent, setConsent] = useState(null)
+  const reload = () => { api('/speakers').then((l) => setPeople(l || [])); api('/me').then((m) => setMe(m && !m.error ? m : null)); api('/consent').then(setConsent) }
   useEffect(() => { reload() }, [])
 
   const addPerson = async () => {
@@ -47,6 +48,12 @@ export default function People() {
     reload()
   }
 
+  const forgetMyVoice = async () => {
+    if (!await modal.confirm({ title: T('selfVoiceprintDelete'), message: T('selfVoiceprintConfirm'), danger: true })) return
+    await del('/me/voiceprint')
+    reload()
+  }
+
   const shown = people
     .filter((p) => !q.trim() || p.name.toLowerCase().includes(q.toLowerCase()))
     .sort((a, b) => {
@@ -68,6 +75,7 @@ export default function People() {
                     ]} />
         <button className="primary" onClick={addPerson}>{T('preRegister')}</button>
       </div>
+      {consent && consent.voiceprint !== 'granted' && <div className="live-notice">{T('voiceprintOffNote')}</div>}
       <div className="card lib-list">
         {me && (!q.trim() || (me.name || T('me')).toLowerCase().includes(q.trim().toLowerCase())) && (
           <div className="lib-row me" title={T('meHint')}>
@@ -83,6 +91,7 @@ export default function People() {
               </div>
               <div className="s note">{T('meHint')}</div>
             </div>
+            {me.has_voice && <button className="ghost" data-action="forget-my-voice" onClick={forgetMyVoice}>{T('selfVoiceprintDelete')}</button>}
           </div>
         )}
         {shown.length === 0 && !me && <div className="empty">{T('peopleEmpty')}</div>}
@@ -108,6 +117,7 @@ export default function People() {
         ))}
       </div>
       <div className="hint" style={{ marginTop: 12 }}>{T('peopleHint')}</div>
+      <div className="hint" style={{ marginTop: 6 }}>{T('voiceprintDeleteNote', T('settings'), T('setTabData'), T('trash'))}</div>
     </div>
   )
 }

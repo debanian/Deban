@@ -11,7 +11,7 @@ Deban runs as a desktop app or in your browser and transcribes meeting audio on 
 ## Features
 
 - **Live transcription and recording** — Capture system audio in the desktop app or audio shared from a browser tab in the web app, optionally include your microphone, and transcribe Japanese, Chinese or English locally. Save recordings and follow the transcript as the meeting progresses.
-- **Speaker management** — Recognize speakers with local voiceprints, identify your own microphone channel, manage participants and correct speaker assignments.
+- **Speaker management** — Once you turn it on, recognize speakers with local voiceprints, identify your own microphone channel, manage participants and correct speaker assignments.
 - **Meeting assistance** — Configure an AI provider to translate speech, identify moments when you may want to respond, suggest replies in different tones, and generate topic summaries, decisions and action items.
 - **Meeting context** — Add a meeting brief, personal profile, glossary and reference documents. Select materials and their priority for each meeting, and carry context forward from an earlier meeting.
 - **Live topic summaries** — With an AI provider configured, see all saved topic summaries during the meeting, including after reconnecting.
@@ -59,8 +59,8 @@ Follow [RELEASING.md](RELEASING.md) for every release, starting with the full mo
 For the web app:
 
 1. Open the meeting in another browser tab.
-2. In Deban, select the source language and choose whether to include your microphone and save the recording.
-3. Start the meeting, select the meeting tab in the browser's sharing dialog and enable **Share tab audio**. Keep Deban open while it records. Deban processes the audio track from the share.
+2. In Deban, select the source language and choose whether to include your microphone and save the recording. Saving the recording is off by default on new installations.
+3. Start the meeting, confirm that everyone taking part agrees to being recorded and transcribed, select the meeting tab in the browser's sharing dialog and enable **Share tab audio**. Keep Deban open while it records. Deban processes the audio track from the share.
 4. End the meeting and open **History** to view, edit or export the transcript.
 
 In the web app, capture uses browser tab sharing; desktop apps capture system audio from other applications.

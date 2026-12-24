@@ -8,6 +8,7 @@ let _open = null
 export const modal = {
   prompt: (opts) => new Promise((resolve) => _open({ type: 'prompt', ...opts, resolve })),
   confirm: (opts) => new Promise((resolve) => _open({ type: 'confirm', ...opts, resolve })),
+  consent: (opts) => new Promise((resolve) => _open({ type: 'consent', ...opts, resolve })),
   form: (opts) => new Promise((resolve) => _open({ type: 'form', ...opts, resolve })),
   choose: (opts) => new Promise((resolve) => _open({ type: 'choose', ...opts, resolve })),
   split: (opts) => new Promise((resolve) => _open({ type: 'split', ...opts, resolve })),
@@ -21,6 +22,7 @@ export function ModalHost() {
   const [filter, setFilter] = useState('')
   const [regName, setRegName] = useState('')
   const [facet, setFacet] = useState({})
+  const [checked, setChecked] = useState(false)
   const inputRef = useRef(null)
 
   useEffect(() => {
@@ -30,6 +32,7 @@ export function ModalHost() {
       setCut(-1)
       setFilter(''); setRegName('')
       setFacet({})
+      setChecked(false)
       setM(opts)
     }
     return () => { _open = null }
@@ -151,6 +154,29 @@ export function ModalHost() {
               ))}
             </div>
           )}
+        </div>
+      </>
+    )
+  }
+
+  if (m.type === 'consent') {
+    // No Enter shortcut and the initial focus is on the safe button: agreeing
+    // has to be a deliberate act. Escape or the backdrop answers nothing.
+    return (
+      <>
+        <div className="iv-backdrop" style={{ zIndex: 120 }} onClick={dismiss} />
+        <div className="modal consent-dialog" role="dialog" aria-modal="true" aria-labelledby="consent-title" data-consent={m.kind}>
+          <div className="m-title" id="consent-title">{m.title}</div>
+          {m.body.map((text, i) => <p key={i} className={i ? 'consent-more' : 'consent-main'}>{text}</p>)}
+          {m.checkText && (
+            <label className="consent-check">
+              <input type="checkbox" checked={checked} onChange={(e) => setChecked(e.target.checked)} /> {m.checkText}
+            </label>
+          )}
+          <div className="m-btns">
+            <button className="ghost" autoFocus key={m.kind} onClick={() => close({ ok: false, checked })}>{m.noText}</button>
+            <button className="primary" onClick={() => close({ ok: true, checked })}>{m.okText}</button>
+          </div>
         </div>
       </>
     )
