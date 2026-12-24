@@ -4,7 +4,7 @@ import threading
 
 import numpy as np
 
-from . import config, db, models
+from . import config, consent, db, models
 
 log = logging.getLogger("speakers")
 
@@ -62,9 +62,14 @@ class SpeakerStore:
             overrides={"pretrained_path": str(model_dir)},
         )
         self._torch = torch
-        self.embed(np.zeros(16000, dtype=np.float32))
+        self._encode(np.zeros(16000, dtype=np.float32))  # warm-up on silence
 
     def embed(self, audio):
+        if not consent.voiceprint_allowed():
+            raise PermissionError("speaker recognition has not been agreed to")
+        return self._encode(audio)
+
+    def _encode(self, audio):
         t = self._torch.from_numpy(audio).unsqueeze(0)
         with self._torch.no_grad():
             e = self.model.encode_batch(t).squeeze().cpu().numpy().astype(np.float64)
@@ -104,6 +109,8 @@ class SpeakerStore:
         return False
 
     def match(self, emb, dur, roster=None, cap=0, allowed=None):
+        if not consent.voiceprint_allowed():
+            return 0, False, False
         thr = float(config.get("spk_threshold"))
         with self.lock:
             sims = {sid: float(emb @ c) for sid, c in zip(self.ids, self.centroids)}
@@ -163,6 +170,8 @@ class SpeakerStore:
             return 0, True, True
 
     def best_named(self, emb):
+        if not consent.voiceprint_allowed():
+            return None
         with self.lock:
             best = None
             for sid, c in zip(self.ids, self.centroids):
@@ -173,12 +182,16 @@ class SpeakerStore:
             return best
 
     def centroid_of(self, spk_id):
+        if not consent.voiceprint_allowed():
+            return None
         with self.lock:
             if spk_id in self.ids:
                 return self.centroids[self.ids.index(spk_id)].copy()
         return None
 
     def unlearn(self, emb, spk_id):
+        if not consent.voiceprint_allowed():
+            return
         with self.lock:
             if spk_id not in self.ids:
                 return
@@ -197,6 +210,8 @@ class SpeakerStore:
                        (self.centroids[i].tobytes(), n - 1, spk_id))
 
     def learn(self, emb, dur, spk_id, is_new):
+        if not consent.voiceprint_allowed():
+            return spk_id
         with self.lock:
             if is_new:
                 if self._confirm_emb is not None:
@@ -259,7 +274,7 @@ class SpeakerStore:
             self.self_emb, self.self_n = None, 0
 
     def learn_self(self, emb, dur):
-        if dur < SPK_MIN_DUR:
+        if dur < SPK_MIN_DUR or not consent.voiceprint_allowed():
             return
         with self.lock:
             if self.self_emb is None:
@@ -275,15 +290,24 @@ class SpeakerStore:
                 pass
 
     def similarity_to_self(self, emb):
+        if not consent.voiceprint_allowed():
+            return 0.0
         with self.lock:
             if self.self_emb is None:
                 return 0.0
             return float(emb @ self.self_emb)
 
+    def forget_self(self):
+        with self.lock:
+            self.self_emb, self.self_n = None, 0
+            self._self_path().unlink(missing_ok=True)
+
     def self_info(self):
         return {"has_voice": self.self_emb is not None, "n_segments": self.self_n}
 
     def similarity_to_known(self, emb):
+        if not consent.voiceprint_allowed():
+            return 0.0
         with self.lock:
             if not self.centroids:
                 return 0.0
@@ -340,7 +364,11 @@ class SpeakerStore:
         with self.lock:
             if src_id in self.ids:
                 i = self.ids.index(src_id)
-                if dst_id in self.ids:
+                if dst_id in self.ids and not consent.voiceprint_allowed():
+                    # Merging two voiceprints means comparing them. Keep the
+                    # destination's stored one untouched instead.
+                    self.ids.pop(i); self.centroids.pop(i); self.counts.pop(i)
+                elif dst_id in self.ids:
                     j = self.ids.index(dst_id)
                     sim = float(self.centroids[i] @ self.centroids[j])
                     if sim >= float(config.get("spk_threshold")):

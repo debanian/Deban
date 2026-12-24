@@ -9,7 +9,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from . import config, localization
+from . import config, consent, localization
 
 log = logging.getLogger("llm")
 
@@ -91,7 +91,13 @@ class LLM:
 
     @property
     def available(self):
-        return self.connection is not None and self._valid
+        return self.connection is not None and self._valid and not self.notice_pending
+
+    @property
+    def notice_pending(self):
+        """True while a saved connection still needs its "what gets sent" notice."""
+        connection = self.connection
+        return connection is not None and not consent.ai_allowed(connection.provider, connection.base_url)
 
     @property
     def label(self):
@@ -218,6 +224,8 @@ class LLM:
 
     def chat(self, system, user, max_tokens=1200, timeout=None, role="answer", json_mode=False):
         connection = self.connection
+        if connection is not None and not consent.ai_allowed(connection.provider, connection.base_url):
+            raise LLMUnavailable("notice_required")
         if not self.available or connection is None:
             raise LLMUnavailable("missing_connection")
         start = time.monotonic()

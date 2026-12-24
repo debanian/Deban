@@ -9,7 +9,7 @@ import time
 
 import numpy as np
 
-from . import config, db, meetings, localization
+from . import config, consent, db, meetings, localization
 from .asr import ASR, GREETING_RE as _GREETING_RE, STOCK_RE as _STOCK_RE
 from .audio.base import SAMPLE_RATE
 from .context import glossary
@@ -384,6 +384,7 @@ class Pipeline:
     def snapshot(self):
         return {"auto_end": self.cur_auto_end, "roster_locked": self.roster_locked,
                 "state": self.state, "meeting_id": self.meeting_id,
+                "ai_notice_pending": self.llm.notice_pending,
                 "ready": self.can_record, "asr_loading": self.asr_loading, "asr_error": self.asr_error,
                 "boot_error": self.boot_error, "llm_on": self.llm.available,
                 "started_at": self.meeting_started,
@@ -859,6 +860,7 @@ class Pipeline:
         bus.publish({"type": "state", "mode": self.state, "ready": self.can_record, "asr_loading": self.asr_loading, "asr_error": self.asr_error,
                      "boot_error": self.boot_error,
                      "meeting_id": self.meeting_id, "llm_on": self.llm.available,
+                     "ai_notice_pending": self.llm.notice_pending,
                      "translate": self.cur_translate, "mic": self.cur_mic,
                      "auto_end": self.cur_auto_end, "roster_locked": self.roster_locked,
                      "started_at": self.meeting_started, "title": self.live_title()}, store=False)
@@ -1135,7 +1137,7 @@ class Pipeline:
         if live:
             cap = max(1, len(roster), self.cur_max_spk) if self.roster_locked else 0
         mic_emb = None
-        speaker_enabled = self.speaker_recognition_ready
+        speaker_enabled = self.speaker_recognition_ready and consent.voiceprint_allowed()
         if channel == "mic":
             if not self.cur_mic:
                 return
@@ -1166,7 +1168,7 @@ class Pipeline:
             spk = 0
             if speaker_enabled:
                 emb = self.speakers.embed(audio.astype("float32"))
-            if self.cur_mic and self.speakers.self_n >= SELF_GATE_MIN_N:
+            if emb is not None and self.cur_mic and self.speakers.self_n >= SELF_GATE_MIN_N:
                 micv = self.vads.get("mic")
                 t0 = started_at.timestamp()
                 mic_ov = micv.speech_ratio(t0, t0 + dur) if micv else 0.0
@@ -1175,7 +1177,8 @@ class Pipeline:
                         and sim_me > self.speakers.similarity_to_known(emb):
                     log.info("sys segment dropped as own-voice echo (me=%.2f, mic overlap %.0f%%)", sim_me, mic_ov * 100)
                     return
-            spk, is_new, confident = self.speakers.match(emb, dur, roster=roster, cap=cap)
+            if emb is not None:
+                spk, is_new, confident = self.speakers.match(emb, dur, roster=roster, cap=cap)
         src_cfg = config.get("src_lang") or "ja"
         lang_arg = src_cfg
         text, det = self.asr.transcribe(audio, language=lang_arg)
