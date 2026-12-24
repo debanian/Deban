@@ -43,6 +43,7 @@ export const CONSENT_STRINGS = {
     selfVoiceprintDelete: 'Delete my voiceprint',
     selfVoiceprintConfirm: 'Delete the voiceprint of your own voice? This cannot be undone.',
     importVoiceprintsSkipped: 'Voiceprints were not imported because speaker recognition is off.',
+    uploadBadEncoding: 'Deban cannot tell which text encoding this file uses, so it was not added. Save it as UTF-8 and add it again.',
   },
   ja: {
     tidying: 'データを整理しています。履歴が多い場合は数分かかることがあります。終わると会議を開始できます。',
@@ -82,6 +83,7 @@ export const CONSENT_STRINGS = {
     selfVoiceprintDelete: '自分の声紋を削除',
     selfVoiceprintConfirm: '自分の声の声紋を削除しますか？元に戻せません。',
     importVoiceprintsSkipped: '話者認識が OFF のため、声紋は取り込みませんでした。',
+    uploadBadEncoding: 'このファイルの文字コードを判別できないため、追加しませんでした。UTF-8 で保存し直してから、もう一度追加してください。',
   },
   zh: {
     tidying: '正在整理数据。历史记录较多时可能需要几分钟，完成后即可开始会议。',
@@ -121,6 +123,7 @@ export const CONSENT_STRINGS = {
     selfVoiceprintDelete: '删除我的声纹',
     selfVoiceprintConfirm: '删除您本人的声纹？删除后无法恢复。',
     importVoiceprintsSkipped: '认人功能未开启，声纹没有导入。',
+    uploadBadEncoding: '无法判断这个文件使用的文字编码，因此没有加入。请另存为 UTF-8 后重新添加。',
   },
   'zh-Hant': {
     tidying: '正在整理資料。歷史記錄較多時可能需要幾分鐘，完成後即可開始會議。',
@@ -160,5 +163,6 @@ export const CONSENT_STRINGS = {
     selfVoiceprintDelete: '刪除我的聲紋',
     selfVoiceprintConfirm: '要刪除您本人的聲紋嗎？刪除後無法復原。',
     importVoiceprintsSkipped: '辨識說話者功能未啟用，未匯入聲紋。',
+    uploadBadEncoding: '無法判斷這個檔案使用的文字編碼，因此沒有加入。請另存為 UTF-8 後重新加入。',
   },
 }
