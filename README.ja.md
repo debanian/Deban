@@ -80,6 +80,8 @@ Deban は独立したデスクトップウィンドウでも利用できます�
 
 GitHub Release 用 macOS インストーラーには Developer ID 証明書と Apple 公証の認証情報が必要です。`./scripts/build-macos.sh` の後に `./scripts/package-macos-release.sh` を実行すると、署名・公証・検証済みの `dist/Deban-<version>-macos-arm64.dmg` と SHA-256 ファイルが生成されます。キーチェーンのプロファイルは既定で `deban`、`DEBAN_NOTARY_PROFILE` で変更できます。通常のデスクトップビルド成果物は公証されていません。
 
+リリースのたびに [RELEASING.md](RELEASING.md) の手順に従ってください。最初に全モデルをダウンロードして検証します。
+
 ## 会議を録音する
 
 Web 版の場合：
