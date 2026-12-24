@@ -1,0 +1,15 @@
+{
+  "Systran/faster-whisper-small@536b0662742c02347bc0e980a01041f333bce120": {
+    "config.json": 2370,
+    "model.bin": 483546902,
+    "tokenizer.json": 2203239,
+    "vocabulary.txt": 459861
+  },
+  "speechbrain/spkrec-ecapa-voxceleb@0f99f2d0ebe89ac095bcc5903c4dd8f72b367286": {
+    "hyperparams.yaml": 1919,
+    "embedding_model.ckpt": 83316686,
+    "mean_var_norm_emb.ckpt": 1921,
+    "classifier.ckpt": 5534328,
+    "label_encoder.txt": 128619
+  }
+}

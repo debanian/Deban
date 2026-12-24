@@ -52,6 +52,8 @@ Deban 也可以在独立桌面窗口中运行。在 Apple Silicon、macOS 15 或
 
 用于 GitHub Release 的 macOS 安装包需要 Developer ID 证书和可用的 Apple 公证凭据。先运行 `./scripts/build-macos.sh`，再运行 `./scripts/package-macos-release.sh`；后者生成经过签名、公证及验证的 `dist/Deban-<版本>-macos-arm64.dmg` 和 SHA-256 文件。默认使用钥匙串公证配置 `deban`，可用 `DEBAN_NOTARY_PROFILE` 覆盖。普通桌面构建工作流产物没有经过公证。
 
+每次发布按 [RELEASING.md](RELEASING.md) 操作，第一步是完整下载并校验全部模型。
+
 ## 录制会议
 
 Web 版操作步骤：
