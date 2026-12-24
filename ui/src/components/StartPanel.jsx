@@ -1,14 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import { isImeKey } from '../keyboard.js'
 import { T } from '../i18n.js'
-import { api, post, upload } from '../api.js'
+import { api, post, upload, uploadErrorKey } from '../api.js'
 import { memberTip } from './splitFlow.js'
 import { IcUpload, IcDoc, IcX, IcUsers, IcLive, IcLanguage, IcMic, IcSpark, IcTranslate } from './Icons.jsx'
 import { modal } from './Modal.jsx'
 import InfoTip from './InfoTip.jsx'
 import PrioBadge from './PrioBadge.jsx'
 
-export default function StartPanel({ onStart, starting, llmOn }) {
+export default function StartPanel({ onStart, starting, llmOn, aiPending }) {
   const [selected, setSelected] = useState([])
   const [prios, setPrios] = useState({})
   const [brief, setBrief] = useState('')
@@ -128,7 +128,7 @@ export default function StartPanel({ onStart, starting, llmOn }) {
     if (!f) return
     if (f.size > 10 * 1024 * 1024) { await modal.confirm({ message: T('uploadTooLarge'), okText: T('ok') }); return }
     const row = await upload('/context', f)
-    if (row && row.error) { await modal.confirm({ message: T(row.error === 'too large' ? 'uploadTooLarge' : 'uploadNoText'), okText: T('ok') }); return }
+    if (row && row.error) { await modal.confirm({ message: T(uploadErrorKey(row.error)), okText: T('ok') }); return }
     if (row && row.id) addSel(row)
   }
   const openLib = async () => {
@@ -328,7 +328,7 @@ export default function StartPanel({ onStart, starting, llmOn }) {
             <span className="tr" />
           </label>
         </div>
-        {!llmOn && <div className="hint">{T('aiUnavailable')}</div>}
+        {!llmOn && !aiPending && <div className="hint">{T('aiUnavailable')}</div>}
         <div className="form-row">
           <label><IcLanguage size={15} /> {T('langSrc')}</label>
           <select value={srcLang} onChange={(e) => saveLanguage({ src_lang: e.target.value })}>

@@ -31,7 +31,7 @@ DEFAULTS = {
     "src_lang": "ja",
     "out_lang": "zh",
     "max_spk": 0,
-    "record_audio": True,
+    "record_audio": False,
     "translate_default": True,
     "mic_enabled": True,
     "spk_threshold": 0.45,
@@ -66,11 +66,43 @@ def ensure_dirs():
         (DATA_DIR / d).mkdir(parents=True, exist_ok=True)
 
 
+def _keep_previous_defaults():
+    """1.0.3 turned "save recordings" off for new installations only.
+
+    Older installations never stored the setting while it was on by default, so
+    write the old value down once. An installation is older if it already has
+    settings or a database the first time this version looks.
+    """
+    marker = DATA_DIR / "defaults.json"
+    if marker.exists():
+        return
+    path = _config_path()
+    if path.exists() or (DATA_DIR / "database.sqlite").exists():
+        try:
+            stored = json.loads(path.read_text()) if path.exists() else {}
+        except (OSError, ValueError):
+            stored = None
+        if isinstance(stored, dict) and "record_audio" not in stored:
+            if not path.exists():
+                # Without a settings file the languages follow the system; keep
+                # them that way now that one is about to exist.
+                language = _system_lang()
+                if language:
+                    stored["src_lang"] = "zh" if language.startswith("zh") else language
+                    stored["out_lang"] = language
+            stored["record_audio"] = True
+            temp = path.with_suffix(".tmp")
+            temp.write_text(json.dumps(stored, ensure_ascii=True, indent=2), encoding="utf-8")
+            temp.replace(path)
+    marker.write_text(json.dumps({"checked_by": "1.0.3"}), encoding="utf-8")
+
+
 def load():
     global _cfg
     with _lock:
         if _cfg is None:
             ensure_dirs()
+            _keep_previous_defaults()
             cfg = dict(DEFAULTS)
             try:
                 cfg.update({k: v for k, v in json.loads(_config_path().read_text()).items() if k in DEFAULTS})

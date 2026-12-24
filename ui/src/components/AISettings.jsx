@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api, del, post, put } from '../api.js'
 import { T } from '../i18n.js'
+import { aiNotice } from '../consent.js'
 
 const PROVIDERS = {
   openai: ['OpenAI', 'gpt-5.4-mini'],
@@ -43,6 +44,12 @@ export default function AISettings({ live }) {
     setBusy(true)
     try {
       const request = { provider: draft.provider, model: draft.model, base_url: draft.base_url, api_key: draft.api_key }
+      if (action === 'save' || action === 'test') { // both send a request
+        const where = new URLSearchParams({ provider: draft.provider, base_url: draft.base_url })
+        const service = await api(`/consent/ai?${where}`)
+        if (!service) return
+        if (service.pending && !await aiNotice({ ...service, provider: draft.provider, base_url: draft.base_url })) return
+      }
       const response = action === 'test' ? await post('/ai/test', request)
         : action === 'save' ? await put('/ai/connection', request)
           : await del('/ai/connection')

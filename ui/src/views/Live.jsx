@@ -26,7 +26,7 @@ function fmt(sec) {
 
 const fmtOff = (s) => { const n = Math.max(0, Math.floor(s || 0)); return `${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}` }
 
-export default function Live({ mode, startedAt, meetingId, ctl, utts, topics, ivs, onRenamed, showIv, goHistory, rosterTick, micOn, autoEnd, rosterLocked, suggests, llmOn }) {
+export default function Live({ mode, startedAt, meetingId, ctl, utts, topics, ivs, onRenamed, showIv, goHistory, rosterTick, micOn, autoEnd, rosterLocked, suggests, llmOn, aiPending }) {
   const [askOpen, setAskOpen] = useState(false)
   const [askPosition, setAskPosition] = useState(null)
   const askPanelRef = useRef(null)
@@ -163,7 +163,7 @@ export default function Live({ mode, startedAt, meetingId, ctl, utts, topics, iv
   const [sheet, setSheet] = useState(null)
 
   if (mode === 'idle') {
-    return <Home mode={mode} ctl={ctl} goHistory={goHistory} llmOn={llmOn} />
+    return <Home mode={mode} ctl={ctl} goHistory={goHistory} llmOn={llmOn} aiPending={aiPending} />
   }
   const onReassign = async (u) => {
     const { pickSpeaker } = await import('../components/splitFlow.js')
@@ -185,7 +185,7 @@ export default function Live({ mode, startedAt, meetingId, ctl, utts, topics, iv
 
   return (
     <div className="live">
-      {mode !== 'idle' && !llmOn && <div className="live-notice">{T('localAiOff')}</div>}
+      {mode !== 'idle' && !llmOn && !aiPending && <div className="live-notice">{T('localAiOff')}</div>}
       <div className="live-body" ref={bodyRef}>
         <div className="col tr-col" style={{ flex: `${layout.wTr} 1 0%` }}>
           <div className="col-title live-head">
@@ -286,6 +286,7 @@ export default function Live({ mode, startedAt, meetingId, ctl, utts, topics, iv
               return (
                 <div key={iv.iv_id} className={'mini-iv ' + cls} onClick={() => showIv(iv)} title={T('reopenIv')}>
                   <div className="h">{lbl}{(() => { const u = utts.find((x) => x.uid === iv.uid); return u && u.off != null ? <span className="at">{fmtOff(u.off)}</span> : null })()}<span className="reopen">↗</span></div>
+                  {iv.ask_native ? <div className="ask-native">{iv.ask_native}</div> : null}
                   <div className="q">{iv.by}: {pick(iv, lang).question}</div>
                   {(iv.reply_guide || iv.reply_src) ? <div className="a">→ {(lang === 'src' ? (iv.reply_guide_src || iv.reply_guide) : iv.reply_guide) || iv.reply_src}</div> : null}
                 </div>

@@ -4,6 +4,7 @@ import pathlib
 import re
 
 from .. import config, db
+from . import textfile
 
 log = logging.getLogger("context")
 
@@ -34,7 +35,7 @@ def parse_file(path: pathlib.Path) -> str:
                 if shape.has_text_frame:
                     parts.append(shape.text_frame.text)
         return "\n".join(parts)
-    return path.read_text(errors="replace")
+    return textfile.decode(path.read_bytes())
 
 
 def chunk_text(text: str):
@@ -65,7 +66,7 @@ def add_file(src_path: str, name=None) -> dict:
         "path": str(dest), "content_hash": h, "created_at": db.now()})
     for i, c in enumerate(chunks):
         db.insert("context_chunks", {"context_id": cid, "seq": i, "text": c})
-    log.info("context added: %s (%d chunks)", name or src.name, len(chunks))
+    log.info("context %s added (%d chunks)", cid, len(chunks))
     return db.query_one("SELECT * FROM contexts WHERE id=?", (cid,))
 
 
@@ -127,7 +128,19 @@ def delete(cid: int):
 
 
 def retrieve(query: str, meeting_id=None, limit=4):
-    ids = db.fts_search("chunks_fts", query, limit=30)
+    """Excerpts for an AI request: from the documents selected for this meeting only.
+
+    Nothing selected means nothing returned, whatever else the library holds.
+    """
+    if not meeting_id:
+        return []
+    prio = {r["context_id"]: (r["priority"] if r["priority"] is not None else 1)
+            for r in db.query(
+                "SELECT context_id, priority FROM meeting_contexts WHERE meeting_id=?",
+                (meeting_id,))}
+    if not prio:
+        return []
+    ids = db.fts_search("chunks_fts", query, limit=30, context_ids=list(prio))
     rows = []
     if ids:
         ph = ",".join("?" * len(ids))
@@ -135,12 +148,6 @@ def retrieve(query: str, meeting_id=None, limit=4):
             SELECT k.id, k.text, k.context_id, c.name FROM context_chunks k
             JOIN contexts c ON c.id = k.context_id
             WHERE k.id IN ({ph})""", tuple(ids))
-    prio = {}
-    if meeting_id:
-        prio = {r["context_id"]: (r["priority"] if r["priority"] is not None else 1)
-                for r in db.query(
-                    "SELECT context_id, priority FROM meeting_contexts WHERE meeting_id=?",
-                    (meeting_id,))}
     fts_order = {cid: i for i, cid in enumerate(ids or [])}
     rows.sort(key=lambda r: (-prio.get(r["context_id"], -1), fts_order.get(r["id"], 999)))
     rows = [dict(r) for r in rows[:limit]]

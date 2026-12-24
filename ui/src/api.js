@@ -23,6 +23,10 @@ export const post = (path, body, opts = {}) => api(path, { ...opts, method: 'POS
 export const put = (path, body) => api(path, { method: 'PUT', body })
 export const del = (path) => api(path, { method: 'DELETE' })
 
+// The message for a file the library did not take.
+export const uploadErrorKey = (error) => (
+  error === 'too large' ? 'uploadTooLarge' : error === 'unreadable_encoding' ? 'uploadBadEncoding' : 'uploadNoText')
+
 export async function upload(path, file) {
   try {
     const fd = new FormData()
