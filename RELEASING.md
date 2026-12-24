@@ -59,4 +59,27 @@ done
 shasum -a 256 -c ./*.sha256
 ```
 
-Both must report `OK`. `latest` skips drafts and pre-releases, so publish the release as the latest one. Releases up to 1.0.2 have only the versioned names: switch the README and website links to the fixed addresses after the first release that has them passes this check.
+Both must report `OK`. `latest` skips drafts and pre-releases, so publish the release as the latest one. Releases up to 1.0.2 have only the versioned names: switch the README links to the fixed addresses after the first release that has them passes this check. The website switches by itself in step 5.
+
+## 5. Update the website
+
+<https://deban.app> (repository `debanian/deban.app`, private) keeps the installers' addresses and sizes in one file, `config/release.json`. It does not read GitHub by itself: until this step is done, its download buttons still give visitors the previous version. Do it the same day, once step 4 has passed.
+
+In a clone of `debanian/deban.app`, with Node 22 and the GitHub CLI signed in:
+
+```bash
+git fetch origin
+git switch -c "release-$V" origin/main
+node scripts/release.mjs
+git diff config/release.json
+```
+
+Check the diff: `version` is the new one, both `url`s are `releases/latest/download/` followed by the fixed name, and `bytes` are the sizes of the files on the release. A `url` with a version number in it means a fixed-name file is missing from the release: go back to step 3.
+
+Then:
+
+1. Add the new version to the Changelog on the download page. It is written by hand: `home/download.html`, with its texts in `home/i18n.js` in all four languages, and a new `asset_rev` value on that page's `i18n.js` script tag.
+2. Run `npm run check` (needs `npm ci` and `bundle install --path vendor/bundle` once).
+3. Commit and open a pull request. **Merging it and deploying the website need the CEO's approval.**
+4. Once approved: merge, then follow "Deploy" in that repository's README. Deploy from an up-to-date, clean `main`, write down the live version ID first so that you can roll back, then run `npm run check -- https://deban.app` and `npm run indexnow -- --send`.
+5. On a Mac, press the download button on <https://deban.app> and check that the new version arrives.
