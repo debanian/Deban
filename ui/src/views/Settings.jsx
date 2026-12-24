@@ -5,6 +5,8 @@ import { api, post, put, del } from '../api.js'
 import InfoTip from '../components/InfoTip.jsx'
 import TrashCard from '../components/TrashCard.jsx'
 import AISettings from '../components/AISettings.jsx'
+import { voiceprintChoice } from '../consent.js'
+import { modal } from '../components/Modal.jsx'
 
 function useSaved() {
   const [saved, setSaved] = useState(false)
@@ -37,8 +39,10 @@ export default function Settings({ mode, llmOn }) {
   const [savedGl, flashGl] = useSaved()
   const [tab, setTab] = useState('general')
   const [version, setVersion] = useState(null)
+  const [consent, setConsent] = useState(null)
   useEffect(() => {
     api('/settings').then(setCfg)
+    api('/consent').then(setConsent)
     api('/profile').then(setProf)
     api('/glossary').then((g) => setTerms((g || []).join('\n')))
     api('/status', { quiet: true }).then((status) => setVersion(status?.version || null))
@@ -47,6 +51,16 @@ export default function Settings({ mode, llmOn }) {
   const saveCfg = async (patch) => {
     const next = await post('/settings', patch)
     setCfg(next); flashCfg()
+  }
+  const toggleReminder = async (on) => {
+    const next = await post('/consent', { recording_notice: on })
+    if (next) setConsent(next)
+  }
+  const toggleVoiceprint = async (on) => {
+    if (on) await voiceprintChoice()
+    else await post('/consent', { voiceprint: false })
+    const next = await api('/consent')
+    if (next) setConsent(next)
   }
   const saveProf = async () => {
     await put('/profile', prof); flashProf()
@@ -106,6 +120,16 @@ export default function Settings({ mode, llmOn }) {
         <Switch checked={!!cfg.mic_enabled} onChange={(e) => saveCfg({ mic_enabled: e.target.checked })} />
         {T('micEnabled')}<InfoTip>{T('micHint')}</InfoTip>
       </div>
+      {consent && <>
+        <div className="toggle-row" data-setting="recording-notice">
+          <Switch checked={!!consent.recording_notice} onChange={(e) => toggleReminder(e.target.checked)} />
+          {T('setRecordingNotice')}
+        </div>
+        <div className="toggle-row" data-setting="voiceprint">
+          <Switch checked={consent.voiceprint === 'granted'} onChange={(e) => toggleVoiceprint(e.target.checked)} />
+          {T('setVoiceprint')}<InfoTip>{T('setVoiceprintHint')}</InfoTip>
+        </div>
+      </>}
       </Lock>
       </div>
 
@@ -147,7 +171,7 @@ export default function Settings({ mode, llmOn }) {
         {version && <div className="about-version">{T('aboutVersion')}: {version}</div>}
         <div className="about-links">
           <a href="https://deban.app" target={window.__DEBAN_DESKTOP__ ? undefined : '_blank'} rel="noopener noreferrer">{T('aboutWebsite')}</a>
-          <a href="https://github.com/YangXingchao/Deban" target={window.__DEBAN_DESKTOP__ ? undefined : '_blank'} rel="noopener noreferrer">GitHub</a>
+          <a href="https://github.com/debanian/Deban" target={window.__DEBAN_DESKTOP__ ? undefined : '_blank'} rel="noopener noreferrer">GitHub</a>
         </div>
       </div>
       </>
@@ -213,11 +237,47 @@ export default function Settings({ mode, llmOn }) {
       )}
 
       {tab === 'data' && <Lock live={live}><DataCard /></Lock>}
+      {tab === 'data' && <Lock live={live}><BackupsCard /></Lock>}
       {tab === 'data' && <Lock live={live}><TrashCard /></Lock>}
     </div>
   )
 }
 
+
+const megabytes = (bytes) => `${(bytes / 1e6).toFixed(1)} MB`
+
+function BackupsCard() {
+  const [info, setInfo] = useState(null)
+  const [failed, setFailed] = useState(false)
+  useEffect(() => { api('/backups').then(setInfo) }, [])
+  const run = async (path, message, okText) => {
+    if (!await modal.confirm({ title: T('backupsTitle'), message, okText, danger: true })) return
+    const next = await post(path, {})
+    if (!next) return
+    setFailed(next.failed > 0)
+    setInfo(next)
+  }
+  if (!info) return null
+  const keep = info.upgrade_keep
+  return (
+    <div className="card set-card" data-setting="backups">
+      <h3>{T('backupsTitle')}</h3>
+      <div>{T('backupsAutomatic', info.periodic.count, megabytes(info.periodic.bytes))}</div>
+      <div>{T('backupsUpgrade', info.upgrade.count, megabytes(info.upgrade.bytes))}</div>
+      <div className="hint" style={{ margin: '6px 0 10px' }}>{T('backupsHint')}</div>
+      <div className="form-row">
+        <button className="ghost" data-action="delete-backups" disabled={!info.periodic.count && !info.upgrade.count}
+                onClick={() => run('/backups/delete', T('backupsDeleteConfirm'), T('backupsDelete'))}>{T('backupsDelete')}</button>
+        {!info.cleanup_agreed && info.upgrade.count > keep && (
+          <button className="ghost" data-action="keep-newest"
+                  onClick={() => run('/backups/keep-newest', T('backupsKeepNewestConfirm', keep), T('backupsDelete'))}>{T('backupsKeepNewest', keep)}</button>
+        )}
+      </div>
+      {info.cleanup_agreed && <div className="hint">{T('backupsKeeping', keep)}</div>}
+      {failed && <div className="hint warn">{T('backupsFailed')}</div>}
+    </div>
+  )
+}
 
 function DataCard() {
   const [about, setAbout] = useState(null)
@@ -239,6 +299,11 @@ function DataCard() {
   }
   const doImport = async (file) => {
     if (!file) return
+    if (vp) {
+      const state = await api('/consent')
+      if (!state) return
+      if (state.voiceprint === 'undecided' && await voiceprintChoice() === null) return
+    }
     setBusy(true); setResult(null)
     try {
       const fd = new FormData(); fd.append('file', file)
@@ -270,6 +335,7 @@ function DataCard() {
         <div className={'hint ' + (result.error ? 'warn' : 'ok')}>
           {result.error === 'busy' ? T('importBusy') : result.error ? `${T('importFailed')}: ${result.error}`
             : T('importDone', result.meetings, result.skipped, result.utterances, result.speakers_new, result.contexts_new, result.recordings)}
+          {result.voiceprints_skipped ? <div>{T('importVoiceprintsSkipped')}</div> : null}
           {result.errors && result.errors.length ? <div>{result.errors.join(' / ')}</div> : null}
         </div>
       )}

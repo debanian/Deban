@@ -384,6 +384,12 @@ input.num::-webkit-inner-spin-button, input.num::-webkit-outer-spin-button {
 .modal .m-field { margin-bottom: 12px; }
 .modal .m-field label { display: block; font-size: 12px; font-weight: 650; color: var(--dim); margin-bottom: 5px; }
 .modal .m-btns { display: flex; justify-content: flex-end; gap: 9px; margin-top: 16px; }
+.modal.consent-dialog { width: min(520px, 92vw); max-height: 88vh; overflow-y: auto; }
+.consent-dialog p { margin: 0; line-height: 1.7; }
+.consent-dialog .consent-main { font-size: 13.5px; color: var(--text); }
+.consent-dialog .consent-more { font-size: 12.5px; color: var(--text2); margin-top: 10px; }
+.consent-dialog .consent-check { display: flex; align-items: center; gap: 8px; margin-top: 14px; font-size: 12.5px; color: var(--text2); cursor: pointer; }
+.consent-dialog .m-btns { flex-wrap: wrap; }
 
 .library { max-width: 760px; margin: 0 auto; padding: 26px 26px 60px; }
 .lib-actions { display: flex; gap: 10px; margin-bottom: 14px; }
@@ -1248,3 +1254,14 @@ select:disabled { opacity: .5; cursor: not-allowed; }
 .ob-name-list .chip-x { border: 0; background: transparent; color: inherit; cursor: pointer; padding: 0 0 0 5px; font: inherit; }
 .ob-hint { font-size: 12.5px; color: var(--amber); margin-top: 6px; }
 .ob-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border); }
+
+/* Explanations in the user's own language. The meeting-language original stays on top. */
+.iv-card .ask-native { font-size: 15px; font-weight: 650; line-height: 1.55; margin: 0 0 8px; color: var(--text); }
+.mini-iv .ask-native { font-size: 12.5px; margin-top: 3px; color: var(--text); }
+.ask-native .lb, .reply-meaning .lb { font-size: 10.5px; font-weight: 700; color: var(--dim); text-transform: uppercase; letter-spacing: .05em; margin-right: 6px; }
+.reply-meaning { font-size: 12.5px; line-height: 1.55; color: var(--text2); margin-top: 3px; }
+.reply-sec .rs-preview.explained { display: block; white-space: normal; overflow: visible; line-height: 1.8; }
+.rs-preview .rs-meaning { display: block; font-size: 12px; font-weight: 400; color: var(--dim); line-height: 1.5; }
+.ref-point .txt .native, .td-owner ~ .native { display: block; font-size: 12.5px; color: var(--text2); line-height: 1.55; }
+ruby rt { font-size: .62em; font-weight: 400; color: var(--dim); }
+.why.folded > summary { cursor: pointer; color: var(--accent-strong); font-weight: 600; margin-bottom: 4px; }

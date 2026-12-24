@@ -23,12 +23,12 @@ export default function TrashCard() {
   const purgeAll = async () => {
     const n = items.filter((it) => it.kind === tab).length
     if (!n) return
-    if (!await modal.confirm({ title: T('trashPurgeAll'), message: T('trashPurgeAllConfirm', n), danger: true, okText: T('trashPurgeAll') })) return
+    if (!await modal.confirm({ title: T('trashPurgeAll'), message: `${T('trashPurgeAllConfirm', n)} ${T('purgeKeeps')}`, danger: true, okText: T('trashPurgeAll') })) return
     await del(`/trash?kind=${tab}`)
     reload()
   }
   const purge = async (it) => {
-    if (!await modal.confirm({ title: T('trashPurge'), message: T('trashPurgeConfirm', it.label), danger: true })) return
+    if (!await modal.confirm({ title: T('trashPurge'), message: `${T('trashPurgeConfirm', it.label)} ${T('purgeKeeps')}`, danger: true })) return
     await del(`/trash/${it.id}`)
     reload()
   }

@@ -2,7 +2,7 @@
 
 English | [简体中文](README.zh-CN.md) | [日本語](README.ja.md)
 
-[Website](https://deban.app/) · [Latest desktop release](https://github.com/YangXingchao/Deban/releases/latest) · [Changelog](CHANGELOG.md)
+[Website](https://deban.app/) · [Latest desktop release](https://github.com/debanian/Deban/releases/latest) · [Changelog](CHANGELOG.md)
 
 Deban runs as a desktop app or in your browser and transcribes meeting audio on your computer. You can save the recording, edit the transcript and search past meetings. An optional AI connection enables translation, suggested replies and meeting summaries.
 
@@ -11,8 +11,9 @@ Deban runs as a desktop app or in your browser and transcribes meeting audio on 
 ## Features
 
 - **Live transcription and recording** — Capture system audio in the desktop app or audio shared from a browser tab in the web app, optionally include your microphone, and transcribe Japanese, Chinese or English locally. Save recordings and follow the transcript as the meeting progresses.
-- **Speaker management** — Recognize speakers with local voiceprints, identify your own microphone channel, manage participants and correct speaker assignments.
+- **Speaker management** — Once you turn it on, recognize speakers with local voiceprints, identify your own microphone channel, manage participants and correct speaker assignments.
 - **Meeting assistance** — Configure an AI provider to translate speech, identify moments when you may want to respond, suggest replies in different tones, and generate topic summaries, decisions and action items.
+- **Explanations in your language** — When the interface language differs from the meeting language, read what you are being asked, what a suggested reply means and the meeting summary in your own language, with furigana on Japanese replies.
 - **Meeting context** — Add a meeting brief, personal profile, glossary and reference documents. Select materials and their priority for each meeting, and carry context forward from an earlier meeting.
 - **Live topic summaries** — With an AI provider configured, see all saved topic summaries during the meeting, including after reconnecting.
 - **Meeting history** — Search and review meetings, edit or split transcript entries, add notes, play saved audio, and export transcripts as Markdown or SRT.
@@ -23,11 +24,11 @@ Deban runs as a desktop app or in your browser and transcribes meeting audio on 
 
 ### macOS desktop app
 
-[Download Deban for Apple Silicon (macOS 15+)](https://github.com/YangXingchao/Deban/releases/latest). Open the DMG and drag Deban to Applications. The app includes its local backend; no terminal, Python or Node.js installation is needed. Allow screen and system audio recording when prompted. The first launch downloads speech models. Closing the window keeps Deban running. Click the Dock icon to reopen it, or press Command–Q to quit.
+[Download Deban for Apple Silicon (macOS 15+)](https://github.com/debanian/Deban/releases/latest). Open the DMG and drag Deban to Applications. The app includes its local backend; no terminal, Python or Node.js installation is needed. Allow screen and system audio recording when prompted. The first launch downloads speech models. Closing the window keeps Deban running. Click the Dock icon to reopen it, or press Command–Q to quit.
 
 ### Windows desktop app
 
-[Download Deban for Windows x64](https://github.com/YangXingchao/Deban/releases/latest). Run the installer and launch Deban; the local backend is included. The installer is unsigned. Allow microphone access when prompted; the first launch downloads speech models.
+[Download Deban for Windows x64](https://github.com/debanian/Deban/releases/latest). Run the installer and launch Deban; the local backend is included. The installer is unsigned. If the Microsoft Edge WebView2 Runtime is missing, the installer downloads it from Microsoft. Allow microphone access when prompted; the first launch downloads speech models.
 
 ### Web app from source
 
@@ -40,7 +41,7 @@ npm --prefix ui run build
 uv run --frozen python main.py
 ```
 
-Open [http://127.0.0.1:8765](http://127.0.0.1:8765). The first launch downloads local speech and speaker models from Hugging Face; allow about 600 MB for models and additional space for dependencies and recordings. The server listens on loopback.
+Open [http://127.0.0.1:8765](http://127.0.0.1:8765). The first launch downloads the speech model from Hugging Face, and the speaker model is downloaded once you turn speaker recognition on; allow about 600 MB for models and additional space for dependencies and recordings. The server listens on loopback.
 
 ## Desktop builds
 
@@ -59,8 +60,8 @@ Follow [RELEASING.md](RELEASING.md) for every release, starting with the full mo
 For the web app:
 
 1. Open the meeting in another browser tab.
-2. In Deban, select the source language and choose whether to include your microphone and save the recording.
-3. Start the meeting, select the meeting tab in the browser's sharing dialog and enable **Share tab audio**. Keep Deban open while it records. Deban processes the audio track from the share.
+2. In Deban, select the source language and choose whether to include your microphone and save the recording. Saving the recording is off by default on new installations.
+3. Start the meeting, confirm that everyone taking part agrees to being recorded and transcribed, select the meeting tab in the browser's sharing dialog and enable **Share tab audio**. Keep Deban open while it records. Deban processes the audio track from the share.
 4. End the meeting and open **History** to view, edit or export the transcript.
 
 In the web app, capture uses browser tab sharing; desktop apps capture system audio from other applications.
@@ -69,11 +70,24 @@ In the web app, capture uses browser tab sharing; desktop apps capture system au
 
 Open **Settings → AI connection** and choose OpenAI, Anthropic, Google Gemini, Grok, Kimi, DeepSeek, OpenRouter, OpenCode Zen or an OpenAI-compatible provider. Enter the model ID and API key, test the connection and save. For an OpenAI-compatible connection, enter the service's API base URL, such as `http://127.0.0.1:11434/v1` for a local service. Remote URLs use HTTPS.
 
-The key is stored in the local server's data directory. The test sends a short test prompt. AI features send transcript text and, where relevant, document excerpts and profile information to the selected provider. Recordings and the transcription process stay local. Recording, transcription and history work without an AI connection.
+The key is stored in the local server's data directory. Testing or saving a connection sends a short fixed prompt. Each start with a saved connection checks it the same way: the request is sent with your key and contains no meeting content. At start-up Deban may also finish the summary of a meeting that was not closed properly and expand new expertise keywords.
+
+AI features send the following to the selected provider, where relevant:
+
+- transcript text, with speaker names
+- the meeting brief, your glossary and your profile
+- excerpts from the documents you selected for that meeting, and no others, with their file names or titles
+- from an earlier meeting you continue: its summary, decisions, to-dos and your notes
+- things you said or committed to in earlier meetings, with those meetings' titles and dates
+- questions you ask about a meeting
+
+Recordings and the transcription process stay local. Recording, transcription and history work without an AI connection.
 
 ## Data and migration
 
-Data is stored under `~/.local/share/deban` by default, or under `$XDG_DATA_HOME/deban` when set. Set `MC_DATA_DIR` to use another directory. The backend log is named `app.log`.
+Data is stored under `~/.local/share/deban` by default, or under `$XDG_DATA_HOME/deban` when set. Set `MC_DATA_DIR` to use another directory. The backend log is named `app.log`; it records ids, counts and timings, not meeting content.
+
+Deleted meetings, documents and people go to Recently deleted and stay there for 30 days unless you erase them sooner. Erasing a meeting or document there also removes what follow-up meetings carried over from it, excerpts quoted by alerts and the brief saved to the library. Wording that the AI repeated in other meetings' summaries and alerts, and names written into meeting records, remain, as does a saved brief that another meeting also uses. Deban also keeps automatic copies of its database in `backups/`: the 10 most recent, plus one made before every upgrade of the database format. Deleted text and voiceprints can remain in these copies. **Settings → Data & backup** shows how much space they take and can delete them all. Upgrade copies are not removed until you confirm a cleanup there; after that Deban keeps only the two newest. Archives you export are also kept in `exports/`.
 
 To move data from an earlier Deban installation, download a `.deban` archive from the previous installation and import it under **Settings → Data & backup**. Imports deduplicate meetings. API keys and AI connection settings are excluded from archives.
 

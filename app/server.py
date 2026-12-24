@@ -15,7 +15,7 @@ from fastapi.responses import HTMLResponse, StreamingResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, SecretStr
 
-from . import APP_NAME, APP_VERSION, config, db, meetings, trash, localization
+from . import APP_NAME, APP_VERSION, config, consent, db, meetings, trash, localization
 from .context import files as ctx_files, glossary, profile
 from .events import bus
 from .llm import LLMUnavailable
@@ -57,6 +57,72 @@ def _ctx_full(mid):
 
 class DesktopPermissionIn(BaseModel):
     kind: str
+
+
+def _consent_state():
+    pending = None
+    connection = pipeline.llm.connection
+    if connection is not None and pipeline.llm.notice_pending:
+        pending = {**consent.ai_service(connection.provider, connection.base_url),
+                   "provider": connection.provider, "base_url": connection.base_url}
+    return {"recording_notice": consent.recording_notice_needed(),
+            "voiceprint": consent.voiceprint_status(), "ai": pending}
+
+
+class ConsentIn(BaseModel):
+    recording_notice: bool | None = None
+    voiceprint: bool | None = None
+
+
+@app.get("/api/consent")
+def consent_get():
+    return _consent_state()
+
+
+@app.post("/api/consent")
+def consent_post(body: ConsentIn):
+    if body.recording_notice is not None:
+        consent.set_recording_notice(body.recording_notice)
+    if body.voiceprint is not None:
+        consent.set_voiceprint(body.voiceprint)
+        if body.voiceprint and pipeline.ready:
+            pipeline.prepare_models()  # the speaker model is fetched only once wanted
+    return _consent_state()
+
+
+class AIServiceIn(BaseModel):
+    provider: str
+    base_url: str = ""
+
+
+@app.get("/api/consent/ai")
+def consent_ai_get(provider: str, base_url: str = ""):
+    """Whether saving this connection has to show the notice first."""
+    service = consent.ai_service(provider, base_url.strip())
+    if service is None or consent.ai_allowed(provider, base_url.strip()):
+        return {"pending": False}
+    return {"pending": True, **service}
+
+
+@app.post("/api/consent/ai")
+def consent_ai_post(body: AIServiceIn):
+    consent.acknowledge_ai(body.provider, body.base_url.strip())
+    import threading
+
+    def resume():
+        pipeline.llm.verify_saved()  # skipped at start-up while the notice was pending
+        if pipeline.llm.available:
+            profile.expand_keywords(pipeline.llm)
+
+    threading.Thread(target=resume, daemon=True).start()
+    pipeline._pub_state()
+    return _consent_state()
+
+
+@app.delete("/api/me/voiceprint")
+def me_voiceprint_delete():
+    pipeline.speakers.forget_self()
+    return {"ok": True}
 
 
 @app.get("/api/desktop/onboarding")
@@ -143,10 +209,15 @@ class StartIn(BaseModel):
     mic: bool | None = None
     context_prios: dict[str, int] = {}
     prev_meeting_id: int | None = None
+    # True once the user has confirmed, for this meeting, that everyone agreed.
+    consent: bool = False
 
 
 @app.post("/api/meeting/start")
 def meeting_start(s: StartIn):
+    # The only way to start capture, so the confirmation is enforced here too.
+    if not s.consent and consent.recording_notice_needed():
+        return {"error": "consent_required"}
     if not pipeline.can_record:
         return {"error": "not_ready"}
     mid = pipeline.start_meeting(s.max_spk, s.context_ids, s.role, s.brief,
@@ -637,7 +708,10 @@ def context_view(cid: int):
     if row["type"] == "text" or not (p and p.exists()):
         text = ctx_files.get_text(cid)
     elif row["type"] in ("md", "markdown", "txt"):
-        text = p.read_text(errors="replace")
+        try:
+            text = ctx_files.parse_file(p)
+        except ValueError:  # added by an earlier version; show what was stored
+            text = ctx_files.get_text(cid)
     else:
         text = ctx_files.parse_file(p)
     import html as _html
@@ -872,12 +946,12 @@ def trash_restore(tid: int):
 def trash_purge_kind(kind: str):
     if kind not in ("meeting", "context", "speaker"):
         return {"error": "bad kind"}
-    return {"ok": True, "purged": trash.purge_kind(kind)}
+    return {"ok": True, "purged": trash.purge_kind(kind, store=pipeline.speakers)}
 
 
 @app.delete("/api/trash/{tid}")
 def trash_purge(tid: int):
-    return {"ok": trash.purge_one(tid)}
+    return {"ok": trash.purge_one(tid, store=pipeline.speakers)}
 
 
 @app.get("/api/meeting/{mid}/participants")
@@ -1054,6 +1128,23 @@ def about():
             "data_dir": str(config.DATA_DIR)}
 
 
+@app.get("/api/backups")
+def backups_summary():
+    return db.backup_summary()
+
+
+@app.post("/api/backups/delete")
+def backups_delete():
+    failed = db.delete_backups()
+    return {**db.backup_summary(), "failed": failed}
+
+
+@app.post("/api/backups/keep-newest")
+def backups_keep_newest():
+    failed = db.agree_to_backup_cleanup()
+    return {**db.backup_summary(), "failed": failed}
+
+
 @app.get("/api/export")
 def export_all(meetings: str = "", voiceprints: int = 0):
     from . import exporter
@@ -1073,6 +1164,8 @@ async def import_archive(file: UploadFile = File(...), voiceprints: int = 0):
         return {"error": "busy"}
     with tempfile.NamedTemporaryFile(suffix=".deban", delete=False) as tmp:
         tmp_path = pathlib.Path(tmp.name)
+    # Importing voiceprints stores them, which needs the same agreement.
+    restore_voiceprints = bool(voiceprints) and consent.voiceprint_allowed()
     try:
         size = 0
         with tmp_path.open("wb") as tmp:
@@ -1082,7 +1175,7 @@ async def import_archive(file: UploadFile = File(...), voiceprints: int = 0):
                     return {"error": "too large"}
                 tmp.write(chunk)
         try:
-            summary = exporter.import_archive(tmp_path, restore_voiceprints=bool(voiceprints))
+            summary = exporter.import_archive(tmp_path, restore_voiceprints=restore_voiceprints)
         except exporter.ImportError_ as e:
             return {"error": str(e)}
     finally:
@@ -1092,6 +1185,8 @@ async def import_archive(file: UploadFile = File(...), voiceprints: int = 0):
     except Exception:
         pass
     bus.publish({"type": "meeting_done", "meeting_id": 0, "title": ""}, store=False)
+    if voiceprints and not restore_voiceprints:
+        summary["voiceprints_skipped"] = True
     return summary
 
 

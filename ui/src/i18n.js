@@ -1,3 +1,6 @@
+import { CONSENT_STRINGS } from './consentStrings.js'
+import { EXPLAIN_STRINGS } from './explainStrings.js'
+
 let toTraditional = null
 let traditionalLoad = null
 const listeners = new Set()
@@ -14,7 +17,7 @@ export const I18N = {
   zh: {
     tagline: '让每一次发言都更有自信',
     home: '主页', live: '会议', mtgWord: '会议', renameMtgTip: '点击修改会议名', history: '历史', settings: '设置',
-    listening: '监听中', paused: '已暂停', idle: '未在会议中', connecting: '连接中…',
+    listening: '会议中', paused: '已暂停', idle: '未在会议中', connecting: '连接中…',
     archiving: '上一场会议正在后台归档（不影响开始新会议）', archivedDone: '上一场会议已归档 ✓',
     spkMergeMsg: (l) => `把「${l}」在本场的全部发言并给谁？`,
     spkDelUttsConfirm: (n, c) => `删除「${n}」在本场的全部 ${c} 句发言？不可恢复。`,
@@ -107,7 +110,7 @@ meTag: '本人', micOn: '麦克风采集中', micOff: '麦克风未开启（设�
   ja: {
     tagline: '会議の出番を逃さない',
     home: 'ホーム', live: '会議', trGlyph: '訳', mtgWord: '会議', renameMtgTip: 'クリックして会議名を変更', history: '履歴', settings: '設定',
-    listening: '監視中', paused: '一時停止中', idle: '会議なし', connecting: '接続中…',
+    listening: '会議中', paused: '一時停止中', idle: '会議なし', connecting: '接続中…',
     archiving: '前の会議をバックグラウンドで保存中（新しい会議は開始できます）', archivedDone: '前の会議を保存しました ✓',
     spkMergeMsg: (l) => `「${l}」のこの会議の発言をどの話者に統合しますか？`,
     spkDelUttsConfirm: (n, c) => `「${n}」のこの会議の発言 ${c} 件をすべて削除しますか？元に戻せません。`,
@@ -200,7 +203,7 @@ meTag: '自分', micOn: 'マイク取得中', micOff: 'マイク未使用（設�
   en: {
     tagline: 'Your moment',
     home: 'Home', live: 'Live', trGlyph: 'TR', mtgWord: 'Meeting', renameMtgTip: 'Click to rename the meeting', history: 'History', settings: 'Settings',
-    listening: 'Listening', paused: 'Paused', idle: 'No meeting', connecting: 'Connecting…',
+    listening: 'In meeting', paused: 'Paused', idle: 'No meeting', connecting: 'Connecting…',
     archiving: 'Archiving previous meeting in background (you can start a new one)', archivedDone: 'Previous meeting archived ✓',
     spkMergeMsg: (l) => `Reassign all of "${l}"'s utterances in this meeting to:`,
     spkDelUttsConfirm: (n, c) => `Delete all ${c} utterances by "${n}" in this meeting? Cannot be undone.`,
@@ -330,7 +333,7 @@ Object.assign(I18N.zh, {
   modelFailed: '语音模型准备失败。请检查网络后重试。',
   localAiOff: '本场只进行本地转写。翻译和纪要可在设置中配置 AI 后使用。',
   aiConnection: 'AI 连接', aiProvider: '提供商', aiModel: '模型 ID',
-  aiDataNote: '启用 AI 后，会议文字和相关资料片段会发给所选服务。录音和转写保存在本机。',
+  aiDataNote: '启用 AI 后，会议文字、您为本次会议选择的资料及其文件名或标题会发给所选服务。录音和转写保存在本机。',
   aiKeySaved: '已保存，留空继续使用', aiTest: '测试连接', aiClear: '清除连接',
   aiTestOK: '连接成功', aiCleared: '已清除 AI 连接',
   aiError: (code) => code ? `连接失败（${code}）` : '操作失败，请重试。',
@@ -352,7 +355,7 @@ Object.assign(I18N.ja, {
   modelFailed: '音声モデルを準備できませんでした。ネットワークを確認して再試行してください。',
   localAiOff: 'この会議はローカルで文字起こしします。翻訳や議事録を使うには AI 接続を設定してください。',
   aiConnection: 'AI 接続', aiProvider: 'プロバイダー', aiModel: 'モデル ID',
-  aiDataNote: 'AI を有効にすると、会議のテキストや関連資料の抜粋が選択したサービスへ送信されます。録音と文字起こしは端末に保存されます。',
+  aiDataNote: 'AI を有効にすると、会議のテキストと、この会議用に選択した資料およびそのファイル名またはタイトルが、選択したサービスへ送信されます。録音と文字起こしは端末に保存されます。',
   aiKeySaved: '保存済み。空欄のままで使用', aiTest: '接続をテスト', aiClear: '接続を削除',
   aiTestOK: '接続に成功しました', aiCleared: 'AI 接続を削除しました',
   aiError: (code) => code ? `接続に失敗しました（${code}）` : '操作に失敗しました。再試行してください。',
@@ -374,7 +377,7 @@ Object.assign(I18N.en, {
   modelFailed: 'The speech model could not be prepared. Check your connection and retry.',
   localAiOff: 'This meeting uses local transcription. Set up AI in Settings to use translations and summaries.',
   aiConnection: 'AI connection', aiProvider: 'Provider', aiModel: 'Model ID',
-  aiDataNote: 'When AI is enabled, meeting text and relevant document excerpts are sent to your selected service. Recordings and transcripts are stored locally.',
+  aiDataNote: 'When AI is enabled, meeting text and the documents you selected for the meeting, with their file names or titles, are sent to your selected service. Recordings and transcripts are stored locally.',
   aiKeySaved: 'Saved. Leave blank to keep it.', aiTest: 'Test connection', aiClear: 'Clear connection',
   aiTestOK: 'Connection successful', aiCleared: 'AI connection cleared',
   aiError: (code) => code ? `Connection failed (${code})` : 'The request failed. Try again.',
@@ -418,6 +421,7 @@ Object.assign(I18N.en, {
   desktopWindowsMicSettings: 'Allow microphone access and desktop app access in Windows Settings, then return and click the button again.',
 })
 
+for (const code of ['zh', 'ja', 'en']) Object.assign(I18N[code], CONSENT_STRINGS[code], EXPLAIN_STRINGS[code])
 I18N['zh-Hant'] = I18N.zh
 
 function systemLang() {
@@ -451,6 +455,9 @@ export function setUiLang(l) {
 }
 syncServerLang(lang)
 export function T(key, ...args) {
+  // Written-out Traditional Chinese wins over character conversion.
+  const own = lang === 'zh-Hant' ? CONSENT_STRINGS['zh-Hant'][key] ?? EXPLAIN_STRINGS['zh-Hant'][key] : undefined
+  if (own !== undefined) return typeof own === 'function' ? own(...args) : own
   const v = I18N[lang][key] ?? I18N.zh[key] ?? key
   const text = typeof v === 'function' ? v(...args) : v
   return lang === 'zh-Hant' && toTraditional && typeof text === 'string' ? toTraditional(text) : text

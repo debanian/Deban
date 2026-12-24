@@ -7,6 +7,8 @@ import tempfile
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
+# One test imports app.pipeline in this process, which opens a database. Never the real one.
+os.environ.setdefault('MC_DATA_DIR', tempfile.mkdtemp(prefix='deban-test-'))
 
 
 class NativeAudioTests(unittest.TestCase):

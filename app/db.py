@@ -1,10 +1,13 @@
 import json
 import logging
+import shutil
 import sqlite3
 import threading
 import time
 
+from . import config
 from .config import DATA_DIR
+from .logging_setup import describe
 
 _lock = threading.RLock()
 log = logging.getLogger("db")
@@ -207,10 +210,15 @@ def conn():
     global _conn
     with _lock:
         if _conn is None:
+            # Settings first: they tell an upgrade from a new installation by
+            # whether a database already exists.
+            config.load()
             path = DATA_DIR / "database.sqlite"
             _conn = sqlite3.connect(path, check_same_thread=False)
             _conn.row_factory = sqlite3.Row
             _conn.execute("PRAGMA journal_mode=WAL")
+            # Deleted rows are overwritten, so erased text is not left readable in the file.
+            _conn.execute("PRAGMA secure_delete=ON")
             _conn.execute("PRAGMA foreign_keys=ON")
             uv = int(_conn.execute("PRAGMA user_version").fetchone()[0])
             if uv > SCHEMA_VERSION:
@@ -264,7 +272,8 @@ def conn():
                         "ALTER TABLE interventions ADD COLUMN why TEXT DEFAULT ''",
                         "ALTER TABLE interventions ADD COLUMN lane TEXT DEFAULT ''",
                         "ALTER TABLE speakers ADD COLUMN note TEXT DEFAULT ''",
-                        "ALTER TABLE speakers ADD COLUMN grp TEXT DEFAULT ''"):
+                        "ALTER TABLE speakers ADD COLUMN grp TEXT DEFAULT ''",
+                        "ALTER TABLE interventions ADD COLUMN ask_native TEXT DEFAULT ''"):
                 try:
                     _conn.execute(mig)
                 except Exception:
@@ -281,6 +290,8 @@ def conn():
                 if had_tables:
                     log.info("db: schema migrated v%s → v%s", uv, SCHEMA_VERSION)
             _conn.commit()
+            if uv < SCHEMA_VERSION and had_tables:
+                prune_upgrade_backups()  # only once the upgrade has succeeded
         return _conn
 
 
@@ -373,6 +384,63 @@ def now():
     return time.time()
 
 
+def _checkpoint(c):
+    """Move the write-ahead log into the database and empty it: it holds the
+    pages as they were before a delete. False if a reader was in the way."""
+    return c.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0] == 0
+
+
+def _rebuild_search(c):
+    # The search indexes keep the terms of deleted rows until rebuilt.
+    for table in ("utterances_fts", "chunks_fts"):
+        c.execute(f"INSERT INTO {table}({table}) VALUES ('rebuild')")
+    c.commit()
+
+
+_log_holds_erased = False
+
+
+def scrub_deleted():
+    """After something has been erased for good."""
+    global _log_holds_erased
+    with _lock:
+        c = conn()
+        c.commit()
+        _rebuild_search(c)
+        _log_holds_erased = not _checkpoint(c)
+        if _log_holds_erased:
+            log.info("db: write-ahead log still in use; emptied at the next cleanup")
+
+
+def finish_scrub():
+    """Empty the log if a reader was in the way the last time."""
+    global _log_holds_erased
+    with _lock:
+        if _log_holds_erased:
+            _log_holds_erased = not _checkpoint(conn())
+
+
+def compact():
+    """Rewrite the whole database without the data deleted in the past. Returns
+    False, leaving the database as it was, if that is not possible now."""
+    with _lock:
+        c = conn()
+        c.commit()
+        size = sum(p.stat().st_size for p in DATA_DIR.glob("database.sqlite*"))
+        free = shutil.disk_usage(DATA_DIR).free
+        if free < 2 * size:  # VACUUM writes a second copy before replacing the first
+            log.warning("db: not enough free space to compact (%d bytes needed, %d free)", 2 * size, free)
+            return False
+        try:
+            _rebuild_search(c)
+            c.execute("VACUUM")
+            return _checkpoint(c)
+        except sqlite3.Error as error:
+            c.rollback()
+            log.warning("db: could not compact: %s", describe(error))
+            return False
+
+
 def fts_escape(q: str) -> str:
     import re as _re
     q = _re.sub(r"[\x00-\x1f]", " ", q or "")
@@ -380,11 +448,18 @@ def fts_escape(q: str) -> str:
     return " OR ".join(f'"{t}"' for t in terms) if terms else ""
 
 
-def fts_search(fts_table, q, limit=50):
+def fts_search(fts_table, q, limit=50, context_ids=None):
+    """Row ids matching q. `context_ids` confines a chunk search to those documents,
+    before the limit applies."""
     expr = fts_escape(q)
+    within, only = "", ()
+    if context_ids is not None:
+        only = tuple(context_ids)
+        within = f"context_id IN ({','.join('?' * len(only)) or 'NULL'})"
     if expr:
         try:
-            rows = query(f"SELECT rowid FROM {fts_table} WHERE {fts_table} MATCH ? LIMIT ?", (expr, limit))
+            scope = f" AND rowid IN (SELECT id FROM context_chunks WHERE {within})" if within else ""
+            rows = query(f"SELECT rowid FROM {fts_table} WHERE {fts_table} MATCH ?{scope} LIMIT ?", (expr, *only, limit))
         except sqlite3.OperationalError:
             rows = []
         if rows:
@@ -392,7 +467,8 @@ def fts_search(fts_table, q, limit=50):
     src_table = {"utterances_fts": "utterances", "chunks_fts": "context_chunks"}[fts_table]
     col = "text" if src_table == "context_chunks" else "text || ' ' || translation || ' ' || corrected_text"
     like = f"%{q.strip()}%"
-    return [r["id"] for r in query(f"SELECT id FROM {src_table} WHERE {col} LIKE ? LIMIT ?", (like, limit))]
+    scope = f" AND {within}" if within else ""
+    return [r["id"] for r in query(f"SELECT id FROM {src_table} WHERE ({col}) LIKE ?{scope} LIMIT ?", (like, *only, limit))]
 
 
 def to_json(v):
@@ -400,6 +476,67 @@ def to_json(v):
 
 
 BACKUP_KEEP = 10
+UPGRADE_KEEP = 2
+_backup_lock = threading.RLock()
+
+
+def _periodic_backups():
+    return sorted((DATA_DIR / "backups").glob("db-*.sqlite"))
+
+
+def _upgrade_backups():
+    """Copies made before a database upgrade, oldest first."""
+    # The name ends with the time it was made; the version before it does not sort.
+    return sorted((DATA_DIR / "backups").glob("pre-migrate-*.sqlite"), key=lambda p: p.stem[-15:])
+
+
+def _cleanup_marker():
+    return DATA_DIR / "backup-cleanup-agreed"
+
+
+def backup_summary():
+    def size(paths):
+        total = 0
+        for p in paths:
+            try:
+                total += p.stat().st_size
+            except OSError:
+                pass
+        return {"count": len(paths), "bytes": total}
+
+    return {"periodic": size(_periodic_backups()), "upgrade": size(_upgrade_backups()),
+            "upgrade_keep": UPGRADE_KEEP, "cleanup_agreed": _cleanup_marker().exists()}
+
+
+def _remove(paths):
+    failed = 0
+    for p in paths:
+        try:
+            p.unlink(missing_ok=True)
+        except OSError:
+            failed += 1
+    return failed
+
+
+def prune_upgrade_backups():
+    """Keep the newest pre-upgrade copies. Nothing is removed until the user has agreed once."""
+    with _backup_lock:
+        if not _cleanup_marker().exists():
+            return 0
+        return _remove(_upgrade_backups()[:-UPGRADE_KEEP])
+
+
+def agree_to_backup_cleanup():
+    with _backup_lock:
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+        _cleanup_marker().write_text("1")
+        return prune_upgrade_backups()
+
+
+def delete_backups():
+    """Every automatic copy, because the user asked. Returns how many could not be removed."""
+    with _backup_lock:
+        return _remove([*_periodic_backups(), *_upgrade_backups()])
 
 
 def backup(reason="periodic"):
@@ -408,18 +545,17 @@ def backup(reason="periodic"):
     bdir = DATA_DIR / "backups"
     bdir.mkdir(parents=True, exist_ok=True)
     dest = bdir / f"db-{_dt.datetime.now():%Y%m%d-%H%M}.sqlite"
-    if dest.exists():
-        return dest
-    src = sqlite3.connect(DATA_DIR / "database.sqlite")
-    try:
-        dst = sqlite3.connect(dest)
+    with _backup_lock:
+        if dest.exists():
+            return dest
+        src = sqlite3.connect(DATA_DIR / "database.sqlite")
         try:
-            src.backup(dst)
+            dst = sqlite3.connect(dest)
+            try:
+                src.backup(dst)
+            finally:
+                dst.close()
         finally:
-            dst.close()
-    finally:
-        src.close()
-    olds = sorted(bdir.glob("db-*.sqlite"))
-    for p in olds[:-BACKUP_KEEP]:
-        p.unlink(missing_ok=True)
+            src.close()
+        _remove(_periodic_backups()[:-BACKUP_KEEP])
     return dest

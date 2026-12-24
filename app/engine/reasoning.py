@@ -2,7 +2,7 @@ import json
 import logging
 import time
 
-from .. import config, db, localization
+from .. import config, db, explain, localization
 from ..context import profile, glossary, files
 from .. import memory
 from ..events import bus
@@ -14,6 +14,24 @@ OUT_NAMES = {"zh": "Simplified Chinese", "zh-Hant": "Traditional Chinese", "ja":
 
 
 SRC_NAMES = {"ja": "Japanese", "zh": "Chinese", "en": "English"}
+
+
+ALERT_TYPES = ("respond", "consider", "contribute", "ask")
+
+
+def alerts_wanted():
+    """False when no alert could be shown, so there is nothing to ask a model."""
+    return bool(config.get("alerts_enabled")) and any(config.get(f"alert_{t}") for t in ALERT_TYPES)
+
+
+KNOWN_TYPES = {"RESPOND", "CONSIDER", "CONTRIBUTE", "ASK", "NONE"}
+KNOWN_SITUATIONS = {"agenda", "report", "problem", "question", "other", ""}
+
+
+def _for_log(value, known):
+    """A model's field is only logged when it is one of the values we asked for."""
+    value = str(value or "")
+    return value if value in known else "unexpected"
 
 
 def src_name():
@@ -49,6 +67,25 @@ def _system_prompt(src="the meeting language"):
         "Use NONE when unrelated or no valuable contribution exists. "
         "A matching custom alert condition requires at least CONSIDER, or RESPOND if it requests a response. "
         "Mention the condition at the start of question. Account for possible transcription errors.")
+
+
+# The suggested reply is something the user says aloud, so a made-up date or
+# promise would be made in their name. Written in the interface language like the
+# rest of the instructions; the holding reply is in the meeting language.
+HOLDING_REPLY = {"ja": "確認して、すぐご連絡します。", "zh": "我确认一下，马上回复您。",
+                 "en": "Let me check and get back to you shortly."}
+NO_COMMITMENT = {
+    "en": "The suggested reply is spoken in the user's name. Never make up, or agree on the user's behalf to, any date, deadline, time, number, price, progress or promise, whatever the attitude. State one only if the user's own words or profile already settle it. When the user's answer is not known, suggest a reply that holds the floor without committing, for example \"{example}\"",
+    "zh": "建议回答是以用户本人的名义说出口的。无论哪种态度，都不得编造或代替用户答应任何日期、期限、时间、数字、价格、进展或承诺；只有用户本人的话或个人资料已经明确时才可以写。不知道用户会怎么答时，给一句先稳住、不作承诺的话，例如“{example}”",
+    "zh-Hant": "建議回答是以使用者本人的名義說出口的。無論哪種態度，都不得編造或代替使用者答應任何日期、期限、時間、數字、價格、進度或承諾；只有使用者本人的話或個人檔案已經明確時才可以寫。不知道使用者會怎麼回答時，給一句先穩住、不做承諾的話，例如「{example}」",
+    "ja": "回答例は利用者本人の発言として口にされます。どの態度でも、日付・期限・時刻・数値・金額・進捗・約束を作り上げたり、本人に代わって引き受けたりしないでください。本人の発言やプロフィールで確定している場合に限り記載します。本人の答えが分からないときは、約束せずにいったん受ける一言にしてください。例：「{example}」",
+}
+
+
+def no_commitment_rule():
+    meeting = str(config.get("src_lang") or "ja").split("-")[0]
+    text = NO_COMMITMENT.get(localization.language(), NO_COMMITMENT["en"])
+    return text.format(example=HOLDING_REPLY.get(meeting, HOLDING_REPLY["en"]))
 
 
 class ReasoningEngine:
@@ -181,6 +218,8 @@ class ReasoningEngine:
 
     def evaluate(self, meeting_id, utterance_id, trigger_text, trigger_spk,
                  transcript_tail, topics_tail, rules=None, lane=""):
+        if not alerts_wanted():
+            return None
         t0 = time.time()
         prompt = self.build_user_prompt(
             meeting_id, trigger_text, trigger_spk, transcript_tail, topics_tail)
@@ -196,12 +235,93 @@ class ReasoningEngine:
             prompt += ("\n\nA name before an honorific may be a transcription error resembling the user's name. "
                        "Use context to determine whether the user is addressed.")
         src = src_name()
-        data = self.llm.chat_json(localization.localized_prompt("opportunity", _system_prompt(src), src=src), prompt, max_tokens=700, timeout=20.0, role="opportunity")
-        if data and ("type" not in data or "confidence" not in data):
-            log.warning("engine: reply without verdict (lane=%s): %s — retrying", lane, json.dumps(data, ensure_ascii=False)[:200])
-            data = self.llm.chat_json(localization.localized_prompt("opportunity", _system_prompt(src), src=src), prompt, max_tokens=700, timeout=20.0, role="opportunity")
+        system = f"{localization.localized_prompt('opportunity', _system_prompt(src), src=src)}\n\n{no_commitment_rule()}"
+        native = explain.native_language()
+        limits = {"max_tokens": 700, "timeout": 20.0}
+        judged = []
+        stored, published = [], []  # the alert written for this answer, and whether it went out
+        options = {}
+        if native:
+            system = f"{system}\n\n{explain.instructions('opportunity', native)}"
+            limits = {"max_tokens": 1400, "timeout": 30.0}
+
+            tried = []
+
+            def early(head):
+                # Show the alert on the original fields; the explanation is still coming.
+                if tried or not all(k in head for k in ("type", "confidence", "question", "reply_src", "why")):
+                    return False
+                tried.append(True)
+                try:
+                    judged.append(self._judge(head, meeting_id, utterance_id, trigger_text, trigger_spk, lane, t0,
+                                              stored, published, explaining=True))
+                except Exception:
+                    log.exception("engine: early alert failed")
+                    if not stored:
+                        return False  # nothing was written: judge the whole answer instead
+                    if not published:
+                        published.append(True)
+                        bus.publish(stored[0])
+                    judged.append(stored[0])
+                return True
+
+            options["early"] = ("ask_native", early)
+        try:
+            data = self.llm.chat_json(system, prompt, role="opportunity", **limits, **options)
+            if not judged and data and ("type" not in data or "confidence" not in data):
+                log.warning("engine: reply without verdict (lane=%s, %d fields) — retrying", lane,
+                            len(data) if isinstance(data, (dict, list)) else 0)
+                data = self.llm.chat_json(system, prompt, role="opportunity", **limits, **options)
+        except Exception:
+            if not judged:
+                raise
+            log.warning("engine: explanation did not arrive (lane=%s)", lane, exc_info=True)
+            self._stop_explaining(judged[0])
+            return judged[0]
+        if judged:
+            if judged[0]:
+                self._add_explanation(judged[0], data or {})
+            return judged[0]
         if not data:
             return None
+        return self._judge(data, meeting_id, utterance_id, trigger_text, trigger_spk, lane, t0)
+
+    def _explanation(self, data, reply_src):
+        """Checked explanation fields of one answer; empty when not asked for."""
+        if not explain.native_language():
+            return "", {}
+        ask = data.get("ask_native")
+        ask = ask.strip()[:300] if isinstance(ask, str) else ""
+        names = [*self.speakers.known_names(), *(config.get("my_names") or []), config.get("self_name")]
+        return ask, explain.reply_fields(reply_src, data.get("reply_meaning"), data.get("reply_ruby"), names)
+
+    def _stop_explaining(self, ev):
+        """No explanation is coming: the card shows the reason again."""
+        if ev:
+            bus.publish({"type": "intervention_update", "iv_id": ev["iv_id"], "uid": ev["uid"],
+                         "replies": ev["replies"], "explaining": False})
+
+    def _add_explanation(self, ev, data):
+        ask, fields = self._explanation(data, ev["reply_src"])
+        if not ask:
+            self._stop_explaining(ev)
+        if not ask and not fields:
+            return
+        # The published alert is not edited: another thread may be sending it.
+        row = db.query_one("SELECT replies FROM interventions WHERE id=?", (ev["iv_id"],))
+        stored = json.loads((row or {}).get("replies") or "{}")
+        stored.setdefault(ev["stance"], {}).update(fields)
+        db.execute("UPDATE interventions SET ask_native=?, replies=? WHERE id=?",
+                   (ask, db.to_json(stored), ev["iv_id"]))
+        bus.publish({"type": "intervention_update", "iv_id": ev["iv_id"], "uid": ev["uid"],
+                     "ask_native": ask, "replies": stored})
+
+    def _judge(self, data, meeting_id, utterance_id, trigger_text, trigger_spk, lane, t0,
+               stored=None, published=None, explaining=False):
+        """Decide whether an answer becomes an alert, and publish it if so.
+
+        `stored` receives the alert as soon as it is written and `published` is
+        marked once it has gone out, so a caller can tell how far a failure got."""
         typ = str(data.get("type", "NONE")).upper()
         if typ == "RESPOND" and lane not in self.DIRECT_LANES:
             typ = "CONSIDER"
@@ -234,19 +354,22 @@ class ReasoningEngine:
                     data["question"] = trigger_text
                 log.info("engine: lane=name_fuzzy llm=NONE but question addressed to a near-homophone → CONSIDER")
         if lane in ("topic_keyword", "problem") and typ == "CONTRIBUTE" and str(data.get("situation", "")).lower() in ("agenda", "report"):
-            log.info("engine: lane=%s llm=CONTRIBUTE situation=%s → agenda/report mention, dropped", lane, data.get("situation"))
+            log.info("engine: lane=%s llm=CONTRIBUTE situation=%s → agenda/report mention, dropped", lane,
+                     _for_log(str(data.get("situation", "")).lower(), KNOWN_SITUATIONS))
             drop = ("agenda_report", str(data.get("situation", "")))
             typ = "NONE"
         if lane in ("topic_keyword", "problem") and typ in ("RESPOND", "CONSIDER"):
             if str(data.get("situation", "")).lower() == "problem":
                 typ = "CONSIDER"
-                log.info("engine: lane=topic_keyword llm=%s situation=problem → CONSIDER", typ0)
+                log.info("engine: lane=topic_keyword llm=%s situation=problem → CONSIDER", _for_log(typ0, KNOWN_TYPES))
             elif self.lane_bias.get(lane, 0) >= self.RELAX_BIAS and conf >= self.RELAX_CONF:
                 typ = "CONSIDER"
                 log.info("engine: lane=%s llm=%s situation=%s conf=%.2f → kept by feedback (bias %+d)",
-                         lane, typ0, data.get("situation"), conf, self.lane_bias.get(lane, 0))
+                         lane, _for_log(typ0, KNOWN_TYPES), _for_log(str(data.get("situation", "")).lower(), KNOWN_SITUATIONS),
+                         conf, self.lane_bias.get(lane, 0))
             else:
-                log.info("engine: lane=topic_keyword llm=%s situation=%s → not about the user, dropped", typ, data.get("situation"))
+                log.info("engine: lane=topic_keyword llm=%s situation=%s → not about the user, dropped",
+                         _for_log(typ, KNOWN_TYPES), _for_log(str(data.get("situation", "")).lower(), KNOWN_SITUATIONS))
                 drop = ("not_about_user", str(data.get("situation", "")))
                 typ = "NONE"
         by = str(data.get("by") or self.disp(trigger_spk))
@@ -268,11 +391,11 @@ class ReasoningEngine:
         if typ in ("RESPOND", "CONSIDER", "CONTRIBUTE", "ASK") and (
                 not config.get("alerts_enabled") or not config.get(f"alert_{typ.lower()}")):
             _dbg("NONE", "disabled in settings")
-            log.info("engine: lane=%s llm=%s → %s alerts are turned off in settings", lane, typ0, typ)
+            log.info("engine: lane=%s llm=%s → %s alerts are turned off in settings", lane, _for_log(typ0, KNOWN_TYPES), typ)
             return None
         if typ not in ("RESPOND", "CONSIDER", "CONTRIBUTE", "ASK"):
             _dbg("NONE", "threshold / lane rule")
-            log.info("engine: lane=%s llm=%s conf=%.2f → no alert", lane, typ0, conf)
+            log.info("engine: lane=%s llm=%s conf=%.2f → no alert", lane, _for_log(typ0, KNOWN_TYPES), conf)
             if typ0 in ("RESPOND", "CONSIDER") or lane in ("name", "user_rule"):
                 r, d = drop or ("llm_none", "")
                 self._log_near_miss(meeting_id, utterance_id, trigger_text, trigger_spk,
@@ -288,15 +411,12 @@ class ReasoningEngine:
             return None
         question = str(data.get("question", ""))
         if lane != "name" and self._dedup(question, by, utterance_id):
-            log.info("suppressed duplicate intervention: %s", question[:40])
+            log.info("suppressed duplicate intervention for utt #%s", utterance_id)
             _dbg("NONE", "duplicate")
             self._log_near_miss(meeting_id, utterance_id, trigger_text, trigger_spk, lane, typ0, conf, why,
                                 reason="duplicate")
             return None
         u_row = db.query_one("SELECT start_time FROM utterances WHERE id=?", (utterance_id,))
-        self.recent.append((question, by, time.time(), utterance_id, str(data.get("reply_src", "")), trigger_spk,
-                            float((u_row or {}).get("start_time") or 0) if u_row else None))
-        self.meeting_counts[typ] = self.meeting_counts.get(typ, 0) + 1
         sources = self._resolve_sources(data, meeting_id)
         u = db.query_one("SELECT ts, start_time, end_time FROM utterances WHERE id=?", (utterance_id,))
         tti_ms = 0
@@ -308,6 +428,8 @@ class ReasoningEngine:
             stance = "neutral"
         replies = {stance: {"guide": str(data.get("reply_guide", "")), "guide_src": str(data.get("reply_guide_src", "")),
                             "src": str(data.get("reply_src", "")), "out": str(data.get("reply_out", ""))}}
+        ask_native, explained = self._explanation(data, replies[stance]["src"])
+        replies[stance].update(explained)
         ctx_src = [str(c) for c in (data.get("context_points_src") or [])]
         iv_id = db.insert("interventions", {
             "meeting_id": meeting_id, "utterance_id": utterance_id, "latency_ms": tti_ms,
@@ -322,7 +444,11 @@ class ReasoningEngine:
             "stance": stance, "replies": db.to_json(replies),
             "sources": db.to_json(sources), "why": why, "why_src": str(data.get("why_src", "")), "lane": lane,
             "facts": db.to_json(getattr(self, "_last_facts", []) or []),
+            "ask_native": ask_native,
             "created_at": db.now()})
+        self.recent.append((question, by, time.time(), utterance_id, str(data.get("reply_src", "")), trigger_spk,
+                            float((u_row or {}).get("start_time") or 0) if u_row else None))
+        self.meeting_counts[typ] = self.meeting_counts.get(typ, 0) + 1
         if getattr(self, "_last_facts", None):
             try:
                 memory.mark_used(self._last_facts)
@@ -336,10 +462,16 @@ class ReasoningEngine:
               "reply_out": str(data.get("reply_out", "")),
               "reply_guide": str(data.get("reply_guide", "")),
               "reply_guide_src": str(data.get("reply_guide_src", "")),
-              "stance": stance, "replies": replies,
+              "stance": stance, "replies": replies, "ask_native": ask_native,
               "sources": sources,
               "latency_ms": int((time.time() - t0) * 1000)}
+        if explaining:
+            ev["explaining"] = True
+        if stored is not None:
+            stored.append(ev)
         bus.publish(ev)
+        if published is not None:
+            published.append(True)
         _dbg(typ)
         log.info("intervention %s conf=%.2f latency=%dms", typ, conf, ev["latency_ms"])
         return ev
@@ -373,14 +505,23 @@ class ReasoningEngine:
                  f"Attitudes: {spec}. Return only JSON: {{"
                  + ", ".join(f'"{style}": {{"guide": "one or two points in {out_name()}", '
                              f'"src": "spoken example in {src}, at most two sentences"}}' for style in missing) + "}")
+        sys_p = f"{sys_p}\n\n{no_commitment_rule()}"
         user_p = (f"Question: {iv['question_src'] or iv['question']}\n"
                   f"Existing ({have}) guidance: {cur.get('guide', '')}\nExisting example: {cur.get('src', '')}")
-        data = self.llm.chat_json(sys_p, user_p, max_tokens=900, timeout=25.0, role="answer") or {}
+        native = explain.native_language()
+        max_tokens, timeout = 900, 25.0
+        if native:
+            sys_p = f"{sys_p}\n\n{explain.instructions('stances', native)}"
+            max_tokens, timeout = 1800, 45.0
+        data = self.llm.chat_json(sys_p, user_p, max_tokens=max_tokens, timeout=timeout, role="answer") or {}
         for s in missing:
             d = data.get(s) or {}
             if d.get("src") or d.get("guide"):
                 replies[s] = {"guide": str(d.get("guide", "")), "guide_src": str(d.get("guide_src", "")),
                               "src": str(d.get("src", "")), "out": str(d.get("out", ""))}
+                if native:
+                    names = [*self.speakers.known_names(), *(config.get("my_names") or []), config.get("self_name")]
+                    replies[s].update(explain.reply_fields(replies[s]["src"], d.get("meaning"), d.get("ruby"), names))
         db.execute("UPDATE interventions SET replies=? WHERE id=?", (db.to_json(replies), iv_id))
         return replies
 
@@ -393,6 +534,7 @@ class ReasoningEngine:
                  f'{{"reply_guide": "one or two guidance points in {out_name()}", '
                  '"reply_src": "spoken example in the original language, at most two sentences", '
                  f'"reply_out": "example translated into {out_name()}"}}')
+        sys_p = f"{sys_p}\n\n{no_commitment_rule()}"
         user_p = (f"Question: {iv['question']}\nCurrent guidance: {iv['reply_guide'] or ''}\nCurrent example: {iv['suggested_answer']}")
         data = self.llm.chat_json(sys_p, user_p, max_tokens=600, role="answer")
         if not data:

@@ -7,6 +7,7 @@ import hashlib
 import json
 
 from . import APP_VERSION, config
+from .logging_setup import describe
 
 log = logging.getLogger("models")
 
@@ -65,7 +66,10 @@ def _digest(path):
 
 def status():
     out = dict(_status)
-    out["ready"] = {r: is_ready(r) for r in FILES}
+    # Only what is needed now: the speaker model is wanted only after the user
+    # has agreed to speaker recognition, and first-run setup waits for this list.
+    from . import consent
+    out["ready"] = {r: is_ready(r) for r in FILES if r != ECAPA or consent.voiceprint_allowed()}
     return out
 
 
@@ -157,9 +161,9 @@ def ensure(repo, force=False):
                     _progress(key, finished=True)
             (d / ".complete").write_text(json.dumps({"version": APP_VERSION, "sha256": hashes}, sort_keys=True))
             _publish(error="")
-            log.info("models: %s ready at %s", repo, d)
+            log.info("models: %s ready", repo)
             return d
         except Exception as e:
             _publish(error=f"{repo}: {str(e)[:120]}")
-            log.warning("models: %s download failed (%s)", repo, e)
+            log.warning("models: %s download failed (%s)", repo, describe(e))
             raise
