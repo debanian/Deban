@@ -18,7 +18,7 @@ const check = (sentence, pieces) => verifyFurigana(sentence, pieces, dictionary.
 
 test('real readings pass', () => {
   for (const [sentence, pieces] of [
-    ['明日までに確認します。', [['明日', 'あした'], ['までに'], ['確認', 'かくにん'], ['します。']]],
+    ['確認して、すぐご連絡します。', [['確認', 'かくにん'], ['して、すぐご'], ['連絡', 'れんらく'], ['します。']]],
     ['来週の会議室を予約しました', [['来週', 'らいしゅう'], ['の'], ['会議', 'かいぎ'], ['室', 'しつ'], ['を'], ['予約', 'よやく'], ['しました']]],
     ['資料を送って行きます', [['資料', 'しりょう'], ['を'], ['送', 'おく'], ['って'], ['行', 'い'], ['きます']]],
   ]) assert.deepEqual(check(sentence, pieces), pieces, sentence)

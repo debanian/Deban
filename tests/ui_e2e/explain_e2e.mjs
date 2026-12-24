@@ -84,7 +84,7 @@ try {
       if (explained) await card.locator('.reply-meaning').waitFor()
       if (ruby) {
         await card.locator('.reply-ex ruby rt').first().waitFor({ timeout: 30000 })
-        assert.deepEqual(await card.locator('.reply-ex rt').allInnerTexts(), ['あした', 'しりょう', 'かくにん'])
+        assert.deepEqual(await card.locator('.reply-ex rt').allInnerTexts(), ['かくにん', 'れんらく'])
       } else {
         assert.equal(await page.locator('ruby').count(), 0, `${name}: unexpected readings`)
       }

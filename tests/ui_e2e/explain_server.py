@@ -37,30 +37,30 @@ consent.acknowledge_ai("openai")
 MEETING = {
     "ja": {
         "lines": ["今週の進捗を共有します。", "新しい資料は金曜日が締め切りです。", "デバンさん、資料の確認はいつできますか。"],
-        "question": "資料の確認はいつできるか", "why": "名前を呼ばれて質問された", "guide": "確認できる日を伝える",
-        "reply": "明日までに資料を確認します。",
-        "ruby": [["明日", "あした"], "までに", ["資料", "しりょう"], "を", ["確認", "かくにん"], "します。"],
-        "other": {"positive": "はい、今日中に確認します。", "negative": "すみません、来週まで待ってください。"},
+        "question": "資料の確認はいつできるか", "why": "名前を呼ばれて質問された", "guide": "確認してから答えると伝える",
+        "reply": "確認して、すぐご連絡します。",
+        "ruby": [["確認", "かくにん"], "して、すぐご", ["連絡", "れんらく"], "します。"],
+        "other": {"positive": "はい、確認して折り返します。", "negative": "すみません、確認してからお返事させてください。"},
         "summary": "新しい資料の締め切りは金曜日", "todo": "デバンが資料を確認する",
     },
     "en": {
         "lines": ["Let me share this week's progress.", "The new document is due on Friday.", "Deban, when can you review the document?"],
-        "question": "When can the document be reviewed?", "why": "You were asked by name", "guide": "Give a date",
-        "reply": "I will review it by tomorrow.", "ruby": [],
-        "other": {"positive": "Sure, I can do it today.", "negative": "Sorry, I need until next week."},
+        "question": "When can the document be reviewed?", "why": "You were asked by name", "guide": "Say you will check and reply",
+        "reply": "Let me check and get back to you shortly.", "ruby": [],
+        "other": {"positive": "Sure, let me check and get back to you.", "negative": "Sorry, let me check before I answer."},
         "summary": "The new document is due on Friday", "todo": "Deban reviews the document",
     },
 }[SRC]
 NATIVE = {
-    "zh": {"ask": "对方问你什么时候能看完这份资料。", "reply": "明天之前我会看完资料。", "positive": "好的，今天之内看完。",
-           "negative": "抱歉，请等到下周。", "summary": "新资料周五截止", "todo": "由你确认资料"},
-    "zh-Hant": {"ask": "對方問你什麼時候能看完這份資料。", "reply": "明天之前我會看完資料。", "positive": "好的，今天內看完。",
-                "negative": "抱歉，請等到下週。", "summary": "新資料週五截止", "todo": "由你確認資料"},
-    "en": {"ask": "You are asked when you can check the document.", "reply": "I will check the document by tomorrow.",
-           "positive": "Yes, I will check it today.", "negative": "Sorry, please give me until next week.",
+    "zh": {"ask": "对方问你什么时候能看完这份资料。", "reply": "我确认一下，马上回复您。", "positive": "好的，我确认后回复您。",
+           "negative": "抱歉，请让我确认后再答复。", "summary": "新资料周五截止", "todo": "由你确认资料"},
+    "zh-Hant": {"ask": "對方問你什麼時候能看完這份資料。", "reply": "我確認一下，馬上回覆您。", "positive": "好的，我確認後回覆您。",
+                "negative": "抱歉，請讓我確認後再答覆。", "summary": "新資料週五截止", "todo": "由你確認資料"},
+    "en": {"ask": "You are asked when you can check the document.", "reply": "Let me check and get back to you shortly.",
+           "positive": "Sure, let me check and get back to you.", "negative": "Sorry, let me check before I answer.",
            "summary": "The new document is due on Friday", "todo": "You check the document"},
-    "ja": {"ask": "資料をいつ確認できるか聞かれています。", "reply": "明日までに確認します。", "positive": "はい、今日やります。",
-           "negative": "すみません、来週までください。", "summary": "新しい資料の締め切りは金曜日", "todo": "資料を確認する"},
+    "ja": {"ask": "資料をいつ確認できるか聞かれています。", "reply": "確認して、すぐご連絡します。", "positive": "はい、確認して折り返します。",
+           "negative": "すみません、確認してからお返事させてください。", "summary": "新しい資料の締め切りは金曜日", "todo": "資料を確認する"},
 }[UI]
 if os.environ.get("MARKUP"):
     NATIVE = {**NATIVE, "ask": "<b onclick=alert(1)>bold</b>", "reply": "<img src=x onerror=alert(1)>"}

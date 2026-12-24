@@ -12,19 +12,19 @@ import unittest
 from test_data_layer import run
 
 PRELUDE = """
-import datetime, json
+import datetime, json, time
 import httpx
 from app import config, consent, db, explain
 from app.events import bus
 from app.pipeline import pipeline
 from app.llm import _connection
 
-SRC = "明日までに資料を確認します。"
-RUBY = [["明日", "あした"], "までに", ["資料", "しりょう"], "を", ["確認", "かくにん"], "します。"]
+SRC = "確認して、すぐご連絡します。"
+RUBY = [["確認", "かくにん"], "して、すぐご", ["連絡", "れんらく"], "します。"]
 ORIGINAL = {"type": "RESPOND", "confidence": 0.95, "urgency": "high", "by": "A", "question": "資料の確認はいつですか",
-            "context_points": [], "stance": "neutral", "situation": "question", "reply_guide": "期限を伝える",
+            "context_points": [], "stance": "neutral", "situation": "question", "reply_guide": "確認してから答える",
             "reply_src": SRC, "why": "名前を呼ばれた", "sources": {}}
-EXTRA = {"ask_native": "对方问你什么时候能看完资料。", "reply_meaning": "明天之前我会看完资料。", "reply_ruby": RUBY}
+EXTRA = {"ask_native": "对方问你什么时候能看完资料。", "reply_meaning": "我确认一下，马上回复您。", "reply_ruby": RUBY}
 
 requests, seen = [], []
 reply = {"content": {**ORIGINAL, **EXTRA}, "mode": "stream"}
@@ -35,7 +35,13 @@ class Chunks(httpx.SyncByteStream):
     def __iter__(self):
         text = json.dumps(reply["content"], ensure_ascii=False)
         cut = text.index('"ask_native"') + len('"ask_native": "') if '"ask_native"' in text else len(text)
-        for part in (text[:cut], text[cut:]):
+        for index, part in enumerate((text[:cut], text[cut:])):
+            # The stream is read ahead of its consumer, so hold the rest back until
+            # the alert is out; an alert that waits for it never appears here.
+            for _ in range(200 if index else 0):
+                if any(e["type"] == "intervention" for e in bus._history):
+                    break
+                time.sleep(0.01)
             # What has been published when this part is about to be sent.
             seen.append([e["type"] for e in bus._history])
             if part:
@@ -90,13 +96,14 @@ print(json.dumps(out))
         for key, value in out.items():
             self.assertEqual(value, None if key in off else key.split("/")[0], key)
 
-    def test_same_language_requests_are_what_they_were(self):
+    def test_same_language_requests_only_gain_the_no_commitment_rule(self):
         out = self.run_app("""
 from app import localization
-from app.engine.reasoning import _system_prompt
+from app.engine.reasoning import _system_prompt, no_commitment_rule
 config.update({"ui_lang": "ja"})
 ev = alert()
-expected = localization.prompt(localization.localized_prompt("opportunity", _system_prompt("Japanese"), src="Japanese"))
+expected = localization.prompt(localization.localized_prompt("opportunity", _system_prompt("Japanese"), src="Japanese")
+                               + "\\n\\n" + no_commitment_rule())
 body = requests[0]
 print(json.dumps({"count": len(requests), "keys": sorted(body), "max_tokens": body["max_completion_tokens"],
                   "system_unchanged": body["messages"][0]["content"] == expected,
@@ -132,10 +139,10 @@ print(json.dumps({"count": len(requests), "stream": requests[0].get("stream"), "
         self.assertIn("intervention", out["seen"][1])
         self.assertNotIn("intervention_update", out["seen"][1])
         self.assertEqual(out["alerts"], 1)
-        self.assertEqual(out["at_first"], ["", "明日までに資料を確認します。", False])
+        self.assertEqual(out["at_first"], ["", "確認して、すぐご連絡します。", False])
         self.assertEqual(out["update"][0], "对方问你什么时候能看完资料。")
-        self.assertEqual(out["update"][1], "明天之前我会看完资料。")
-        self.assertEqual(out["update"][2], [["明日", "あした"], ["までに"], ["資料", "しりょう"], ["を"], ["確認", "かくにん"], ["します。"]])
+        self.assertEqual(out["update"][1], "我确认一下，马上回复您。")
+        self.assertEqual(out["update"][2], [["確認", "かくにん"], ["して、すぐご"], ["連絡", "れんらく"], ["します。"]])
         self.assertEqual(out["row"], "对方问你什么时候能看完资料。")
         system = out["system"]
         self.assertLess(system.index("reply_src"), system.index('"ask_native"'))
@@ -209,18 +216,204 @@ config.update({"ui_lang": "en"})
 ev = alert()
 del requests[:]
 reply["mode"] = "plain"
-reply["content"] = {"positive": {"guide": "g", "src": SRC, "meaning": "I will check it by tomorrow.", "ruby": RUBY},
-                    "negative": {"guide": "g", "src": "今日は難しいです。", "meaning": "Today is difficult.", "ruby": [["今日", "きょう"], "は難しい"]}}
+reply["content"] = {"positive": {"guide": "g", "src": SRC, "meaning": "Let me check and get back to you.", "ruby": RUBY},
+                    "negative": {"guide": "g", "src": "確認が必要です。", "meaning": "I need to check.", "ruby": [["確認", "かくにん"], "が必要"]}}
 replies = pipeline.reasoning.expand_stances(ev["iv_id"])
 print(json.dumps({"count": len(requests), "positive": replies["positive"], "negative": replies["negative"],
                   "system": requests[0]["messages"][0]["content"]}))
 """)
         self.assertEqual(out["count"], 1)
-        self.assertEqual(out["positive"]["meaning"], "I will check it by tomorrow.")
+        self.assertEqual(out["positive"]["meaning"], "Let me check and get back to you.")
         self.assertIn(["確認", "かくにん"], out["positive"]["ruby"])
         # The pieces do not add up to the sentence: no readings at all.
         self.assertNotIn("ruby", out["negative"])
         self.assertIn('"ruby"', out["system"])
+
+
+# A stream delivered in small pieces, so that the early callback has many chances.
+DRIBBLE = """
+import time
+from app.engine import reasoning
+config.update({"ui_lang": "zh"})
+class Dribble(httpx.SyncByteStream):
+    def __iter__(self):
+        text = json.dumps(reply["content"], ensure_ascii=False)
+        for i in range(0, len(text), 7):
+            yield ("data: " + json.dumps({"choices": [{"delta": {"content": text[i:i + 7]}}]}) + "\\n\\n").encode()
+        yield b"data: [DONE]\\n\\n"
+def dribble(request):
+    requests.append(json.loads(request.content))
+    return httpx.Response(200, headers={"content-type": "text/event-stream"}, stream=Dribble())
+pipeline.llm._client = httpx.Client(transport=httpx.MockTransport(dribble))
+attempts = []
+judge = pipeline.reasoning._judge
+def counted(*args, **kwargs):
+    attempts.append(1)
+    return judge(*args, **kwargs)
+pipeline.reasoning._judge = counted
+
+def once(target, name, when=lambda *a, **k: True):
+    real, failed = getattr(target, name), []
+    def flaky(*args, **kwargs):
+        if not failed and when(*args, **kwargs):
+            failed.append(1)
+            raise RuntimeError("injected")
+        return real(*args, **kwargs)
+    setattr(target, name, flaky)
+
+def outcome():
+    pipeline.reasoning.reset_meeting()
+    ev = pipeline.reasoning.evaluate(mid, uid, "デバンさん、資料の確認はいつですか", 0, [], [], lane="user_rule")
+    print(json.dumps({"returned": bool(ev), "attempts": len(attempts), "requests": len(requests),
+                      "rows": db.query_one("SELECT COUNT(*) c FROM interventions")["c"],
+                      "alerts": len(events("intervention")), "ask": row()[0],
+                      "counted": pipeline.reasoning.meeting_counts.get("RESPOND", 0), "recent": len(pipeline.reasoning.recent)}))
+"""
+
+ONE_ALERT = {"returned": True, "requests": 1, "rows": 1, "alerts": 1, "ask": "对方问你什么时候能看完资料。"}
+
+
+class OneAlertTests(Case):
+    def check(self, inject, attempts):
+        out = self.run_app(DRIBBLE + inject + "\noutcome()\n")
+        self.assertEqual({k: out[k] for k in ONE_ALERT}, ONE_ALERT)
+        self.assertEqual(out["attempts"], attempts)
+        return out
+
+    def test_without_a_failure_it_is_judged_once(self):
+        self.check("", 1)
+
+    def test_a_failure_before_writing_waits_for_the_whole_answer(self):
+        # Once early, once on the complete answer; not once per piece.
+        out = self.check('once(pipeline.reasoning, "_resolve_sources")', 2)
+        self.assertEqual([out["counted"], out["recent"]], [1, 1])
+
+    def test_a_failed_write_is_not_mistaken_for_a_duplicate(self):
+        self.check('once(db, "insert", lambda table, data: table == "interventions")', 2)
+
+    def test_a_failure_after_writing_publishes_the_written_alert(self):
+        self.check('once(bus, "publish", lambda ev, **k: ev["type"] == "intervention")', 1)
+
+    def test_a_failure_after_publishing_adds_nothing(self):
+        self.check('once(bus, "publish", lambda ev, **k: ev["type"] == "debug")', 1)
+
+
+SLOW = """
+import time
+from app.llm import LLMUnavailable
+def piece(text):
+    return ("data: " + json.dumps({"choices": [{"delta": {"content": text}}]}) + "\\n\\n").encode()
+def serve(chunks):
+    class Body(httpx.SyncByteStream):
+        def __iter__(self):
+            yield from chunks()
+    def handler(request):
+        requests.append(1)
+        return httpx.Response(200, headers={"content-type": "text/event-stream"}, stream=Body())
+    pipeline.llm._client = httpx.Client(transport=httpx.MockTransport(handler))
+def ask():
+    del requests[:]
+    start = time.monotonic()
+    try:
+        value = pipeline.llm.chat_json("s", "u", timeout=1.0, early=("ask_native", lambda head: True))
+    except LLMUnavailable as error:
+        value = str(error)
+    return [value, len(requests), time.monotonic() - start]
+"""
+
+
+class TimeLimitTests(Case):
+    def test_a_slow_stream_is_cut_at_the_total_limit(self):
+        out = self.run_app(SLOW + """
+def trickle(head):
+    def chunks():
+        yield piece(head)
+        for _ in range(60):
+            time.sleep(0.2)
+            yield piece(" ")
+    return chunks
+def stall():
+    yield piece('{"a": 1, "ask_native": "')
+    time.sleep(6)
+def keepalive():
+    for _ in range(60):
+        time.sleep(0.2)
+        yield b": ping\\n\\n"
+results = {}
+for name, chunks in (("head", trickle('{"a": 1, "ask_native": "')), ("nothing usable", trickle('{"a": 1')),
+                     ("stall", stall), ("keepalive", keepalive), ("complete", trickle('{"a": 2}'))):
+    serve(chunks)
+    results[name] = ask()
+print(json.dumps(results))
+""")
+        self.assertEqual({k: v[:2] for k, v in out.items()}, {
+            "head": [{"a": 1}, 1], "stall": [{"a": 1}, 1], "complete": [{"a": 2}, 1],
+            # Nothing to use: give up, without asking again and waiting as long.
+            "nothing usable": ["timeout", 1], "keepalive": ["timeout", 1]})
+        for name, (_, _, seconds) in out.items():
+            self.assertLess(seconds, 3.0, name)
+
+
+class StreamRefusalTests(Case):
+    def test_only_a_refusal_about_streaming_is_remembered(self):
+        out = self.run_app("""
+from app.llm import LLMUnavailable
+def serve(message, plain_fails=False):
+    def handler(request):
+        streamed = bool(json.loads(request.content).get("stream"))
+        requests.append(streamed)
+        if streamed or plain_fails:
+            return httpx.Response(400, json=message)
+        return httpx.Response(200, json={"choices": [{"message": {"content": "{}"}}]})
+    pipeline.llm._client = httpx.Client(transport=httpx.MockTransport(handler))
+def twice(message, plain_fails=False):
+    pipeline.llm._no_stream = None
+    del requests[:]
+    serve(message, plain_fails)
+    for _ in range(2):
+        try:
+            pipeline.llm.chat_json("s", "u", early=("ask_native", lambda head: True))
+        except LLMUnavailable as error:
+            assert str(error) == "http_400"
+    return list(requests)
+refusals = ["stream is not supported", "This model does not support streaming", "Unsupported parameter: 'stream'",
+            "Streaming is not available for this model", "unknown field stream_options"]
+other = ["This model's maximum context length is 128000 tokens", "upstream provider is not available",
+         "content management policy", "invalid model"]
+print(json.dumps({"refusals": [twice({"error": {"message": m}}) for m in refusals] +
+                              [twice({"detail": [{"loc": ["body", "stream"], "msg": "Extra inputs are not permitted"}]})],
+                  "other": [twice({"error": {"message": m}}) for m in other],
+                  "too_long": twice({"error": {"message": other[0]}}, plain_fails=True)}))
+""")
+        for attempts in out["refusals"]:
+            self.assertEqual(attempts, [True, False, False])
+        # The request still gets its answer, and the next one streams again.
+        for attempts in out["other"]:
+            self.assertEqual(attempts, [True, False, True, False])
+        self.assertEqual(out["too_long"], [True, False, True, False])
+
+
+class NoCommitmentTests(Case):
+    def test_every_request_for_a_suggested_reply_forbids_making_things_up(self):
+        out = self.run_app("""
+from app.engine.reasoning import HOLDING_REPLY, NO_COMMITMENT
+reply["mode"] = "plain"
+out = {}
+for ui in ("zh", "zh-Hant", "ja", "en"):
+    for meeting in ("ja", "zh", "en"):
+        config.update({"ui_lang": ui, "src_lang": meeting})
+        rule = NO_COMMITMENT[ui].format(example=HOLDING_REPLY[meeting])
+        del requests[:]
+        reply["content"] = {**ORIGINAL, "stance": "neutral"}
+        ev = alert()
+        reply["content"] = {}
+        pipeline.reasoning.expand_stances(ev["iv_id"])
+        pipeline.reasoning.refine(ev["iv_id"], "positive")
+        out[f"{ui}/{meeting}"] = [rule in r["messages"][0]["content"] for r in requests]
+print(json.dumps(out))
+""")
+        self.assertEqual(out, {key: [True, True, True] for key in out})
+        self.assertEqual(len(out), 12)
 
 
 class SummaryTests(Case):

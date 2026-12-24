@@ -87,11 +87,28 @@ export function StanceReply({ iv, lang }) {
   )
 }
 
-export function WhyLine({ iv, points = [] }) {
+export function WhyLine({ iv, points = [], folded = false }) {
   const [open, setOpen] = useState(false)
   const lane = iv.lane ? laneLabel(iv.lane) : ''
   const line = iv.why || (iv.pending ? T('preHint', iv.by) : lane)
   if (!line && !lane && !points.length) return null
+  // With "what is being asked" at the top, the reason in the meeting language is a detail.
+  if (folded) {
+    return (
+      <details className="why iv-sec folded">
+        <summary className="why-btn">{T('explainDetails')}</summary>
+        <div className="sec-k">{T('whySecLbl')}</div>
+        {line ? <span className="why-line">{line}</span> : null}
+        {points.length > 0 && <div className="ctx">{points.map((c, i) => <div key={i}>· {c}</div>)}</div>}
+        {(lane || iv.confidence) ? (
+          <div className="why-detail">
+            {lane ? <div>· {T('whyLane')}: {lane}</div> : null}
+            {iv.confidence ? <div>· {T('confidence')}: {Math.round(iv.confidence * 100)}%</div> : null}
+          </div>
+        ) : null}
+      </details>
+    )
+  }
   return (
     <div className="why iv-sec">
       <div className="sec-k">{T('whySecLbl')}</div>
@@ -151,8 +168,8 @@ export default function InterventionCard({ iv, onClose, utts, compact }) {
         <span className="x" onClick={dismiss} title={T('dismiss')}>✕</span>
       </div>
       <div className="iv-body">
-      <div className="q">{iv.by}: {p.question}</div>
       {p.ask && !iv.cancelled ? <div className="ask-native"><span className="lb">{T('explainAsk')}</span>{p.ask}</div> : null}
+      <div className="q">{iv.by}: {p.question}</div>
       {ctxLines.length > 0 && (
         <div className="ctx-lines">
           <div className="ctx-k">{T('ctxLbl')}</div>
@@ -164,7 +181,8 @@ export default function InterventionCard({ iv, onClose, utts, compact }) {
           ))}
         </div>
       )}
-      <WhyLine iv={{ ...iv, why: p.why }} points={!iv.pending && !iv.cancelled ? p.points : []} />
+      <WhyLine iv={{ ...iv, why: p.why }} points={!iv.pending && !iv.cancelled ? p.points : []}
+               folded={!iv.pending && !!(iv.explaining || iv.ask_native)} />
       {iv.cancelled ? (
         <div className={'cancel-msg' + (iv.cancelReason === 'error' ? ' err' : '')}>{iv.cancelReason === 'error' ? T('llmFailMsg') : T('cancelledMsg')}</div>
       ) : (
