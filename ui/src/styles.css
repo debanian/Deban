@@ -379,7 +379,7 @@ input.num::-webkit-inner-spin-button, input.num::-webkit-outer-spin-button {
 }
 .modal .m-body { min-height: 0; overflow-y: auto; margin: 0 -6px; padding: 0 6px; }
 .modal .m-title { font-size: 15.5px; font-weight: 750; margin-bottom: 8px; }
-.modal .m-msg { font-size: 13.5px; color: var(--text2); line-height: 1.65; margin-bottom: 14px; white-space: pre-line; }
+.modal .m-msg { font-size: 13.5px; color: var(--text2); line-height: 1.65; margin-bottom: 14px; white-space: pre-line; overflow-wrap: anywhere; }
 .modal input[type=text], .modal textarea { width: 100%; }
 .modal .m-field { margin-bottom: 12px; }
 .modal .m-field label { display: block; font-size: 12px; font-weight: 650; color: var(--dim); margin-bottom: 5px; }
@@ -1265,3 +1265,6 @@ select:disabled { opacity: .5; cursor: not-allowed; }
 .ref-point .txt .native, .td-owner ~ .native { display: block; font-size: 12.5px; color: var(--text2); line-height: 1.55; }
 ruby rt { font-size: .62em; font-weight: 400; color: var(--dim); }
 .why.folded > summary { cursor: pointer; color: var(--accent-strong); font-weight: 600; margin-bottom: 4px; }
+.undeleted { font-size: 12.5px; margin: 8px 0; padding: 10px 12px; border: 1px solid var(--red); border-radius: 8px; overflow-wrap: anywhere; }
+.undeleted ul { margin: 6px 0 8px; padding-left: 18px; }
+.undeleted button { padding: 4px 10px; font-size: 12px; margin-right: 8px; }
