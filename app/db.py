@@ -384,11 +384,18 @@ def fts_escape(q: str) -> str:
     return " OR ".join(f'"{t}"' for t in terms) if terms else ""
 
 
-def fts_search(fts_table, q, limit=50):
+def fts_search(fts_table, q, limit=50, context_ids=None):
+    """Row ids matching q. `context_ids` confines a chunk search to those documents,
+    before the limit applies."""
     expr = fts_escape(q)
+    within, only = "", ()
+    if context_ids is not None:
+        only = tuple(context_ids)
+        within = f"context_id IN ({','.join('?' * len(only)) or 'NULL'})"
     if expr:
         try:
-            rows = query(f"SELECT rowid FROM {fts_table} WHERE {fts_table} MATCH ? LIMIT ?", (expr, limit))
+            scope = f" AND rowid IN (SELECT id FROM context_chunks WHERE {within})" if within else ""
+            rows = query(f"SELECT rowid FROM {fts_table} WHERE {fts_table} MATCH ?{scope} LIMIT ?", (expr, *only, limit))
         except sqlite3.OperationalError:
             rows = []
         if rows:
@@ -396,7 +403,8 @@ def fts_search(fts_table, q, limit=50):
     src_table = {"utterances_fts": "utterances", "chunks_fts": "context_chunks"}[fts_table]
     col = "text" if src_table == "context_chunks" else "text || ' ' || translation || ' ' || corrected_text"
     like = f"%{q.strip()}%"
-    return [r["id"] for r in query(f"SELECT id FROM {src_table} WHERE {col} LIKE ? LIMIT ?", (like, limit))]
+    scope = f" AND {within}" if within else ""
+    return [r["id"] for r in query(f"SELECT id FROM {src_table} WHERE ({col}) LIKE ?{scope} LIMIT ?", (like, *only, limit))]
 
 
 def to_json(v):
