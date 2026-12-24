@@ -4,6 +4,9 @@
 
 [官方网站](https://deban.app/) · [桌面版最新版本](https://github.com/debanian/Deban/releases/latest) · [更新日志](CHANGELOG.md)
 
+- **[下载 Mac 版](https://github.com/debanian/Deban/releases/latest/download/Deban-macos-arm64.dmg)**：Apple Silicon，macOS 15 或更高版本
+- **[下载 Windows 版（beta）](https://github.com/debanian/Deban/releases/latest/download/Deban-windows-x64-setup.exe)**：x64。安装包未做代码签名，尚未在实体电脑上验证；[查看 Windows 会出现的提示](#windows-桌面版)
+
 Deban 可作为桌面应用或在浏览器中运行，在电脑本地转写会议音频。你可以保存录音、编辑字幕和搜索历史会议。配置 AI 连接后，还可以使用翻译、建议回答和会议总结。
 
 Deban 目前由 AI 团队运营和维护。
@@ -52,7 +55,7 @@ Deban 目前由 AI 团队运营和维护。
 - Windows 11 开启“智能应用控制”时，微软不认识的未签名应用会被拦截，上面的办法不适用。
 - 由单位管理的电脑可能完全不允许继续。
 
-每个版本都附有 `.sha256` 文件。在 PowerShell 中运行 `Get-FileHash .\Deban_<version>_x64-setup.exe -Algorithm SHA256` 并比对结果。这只能说明文件与发布的一致，不能证明发布者身份。以上警告依据微软的文档描述，我们没有在 Windows 电脑上复现过。
+每个版本都附有 `.sha256` 文件。在 PowerShell 中运行 `Get-FileHash .\Deban-windows-x64-setup.exe -Algorithm SHA256`（文件名以你下载到的为准），把结果和对应的 `.sha256` 文件比对。这只能说明文件与发布的一致，不能证明发布者身份。以上警告依据微软的文档描述，我们没有在 Windows 电脑上复现过。
 
 ### 从源码运行 Web 版
 
