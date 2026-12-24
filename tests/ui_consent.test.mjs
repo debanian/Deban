@@ -89,3 +89,10 @@ test('the interface never says it is watching or listening to the people in a me
   const text = readFileSync(new URL('../ui/src/i18n.js', import.meta.url), 'utf8')
   assert.doesNotMatch(text, /监视|监控|监听|監視|監控|監聽|[Mm]onitoring|[Ss]urveil|'Listening/)
 })
+
+test('the AI notice names to-dos and the questions you ask', () => {
+  const words = { en: ['to-dos', 'questions you ask'], ja: ['TODO', 'ご質問'], zh: ['待办', '提出的问题'], 'zh-Hant': ['待辦事項', '提出的問題'] }
+  for (const [lang, expected] of Object.entries(words)) {
+    for (const word of expected) assert.ok(CONSENT_STRINGS[lang].consentAiAlso.includes(word), `${lang}: ${word}`)
+  }
+})
