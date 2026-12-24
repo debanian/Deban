@@ -37,17 +37,17 @@ Deban is currently operated and maintained by an AI team.
 | Download (version 1.0.2) | about 260 MB | about 190 MB |
 | Also needed | | Microsoft Edge WebView2 Runtime (part of Windows 11 and of Windows 10 from version 1803) |
 
-The first launch downloads about 600 MB of speech models, so it needs an internet connection. Recordings and meeting data need additional space. A Windows x64 installer is provided. Its components require Windows 10 version 1709 or later, or Windows 11. It is not code-signed and we have not yet verified it on a physical PC. Requirements for running the web app from source are listed below.
+The first launch downloads the speech model, so it needs an internet connection; the speaker model is downloaded once you turn speaker recognition on. Together they are about 600 MB. Recordings and meeting data need additional space. A Windows x64 installer is provided. Its components require Windows 10 version 1709 or later, or Windows 11. It is not code-signed and we have not yet verified it on a physical PC. Requirements for running the web app from source are listed below.
 
 ## Download and install
 
 ### macOS desktop app
 
-[Download Deban for Apple Silicon (macOS 15+)](https://github.com/debanian/Deban/releases/latest). The released DMG is signed with an Apple Developer ID and notarized by Apple. Open it and drag Deban to Applications. The app includes its local backend; no terminal, Python or Node.js installation is needed. Allow screen and system audio recording when prompted. The first launch downloads speech models. Closing the window keeps Deban running. Click the Dock icon to reopen it, or press Command–Q to quit.
+[Download Deban for Apple Silicon (macOS 15+)](https://github.com/debanian/Deban/releases/latest). The released DMG is signed with an Apple Developer ID and notarized by Apple. Open it and drag Deban to Applications. The app includes its local backend; no terminal, Python or Node.js installation is needed. Allow screen and system audio recording when prompted. The first launch downloads the speech model. Closing the window keeps Deban running. Click the Dock icon to reopen it, or press Command–Q to quit.
 
 ### Windows desktop app
 
-[Download Deban for Windows x64](https://github.com/debanian/Deban/releases/latest). Run the installer and launch Deban; the local backend is included. It installs for your user account and does not need administrator rights. If the WebView2 Runtime is missing, the installer downloads it from Microsoft. Allow microphone access when prompted; the first launch downloads speech models.
+[Download Deban for Windows x64](https://github.com/debanian/Deban/releases/latest). Run the installer and launch Deban; the local backend is included. It installs for your user account and does not need administrator rights. If the WebView2 Runtime is missing, the installer downloads it from Microsoft. Allow microphone access when prompted; the first launch downloads the speech model.
 
 **The installer is not code-signed**, so Windows cannot tell who published it. Expect the following:
 
@@ -68,13 +68,13 @@ npm --prefix ui run build
 uv run --frozen python main.py
 ```
 
-Open [http://127.0.0.1:8765](http://127.0.0.1:8765). The first launch downloads local speech and speaker models from Hugging Face; allow about 600 MB for models and additional space for dependencies and recordings. The server listens on loopback.
+Open [http://127.0.0.1:8765](http://127.0.0.1:8765). The first launch downloads the speech model from Hugging Face, and the speaker model is downloaded once you turn speaker recognition on; allow about 600 MB for models and additional space for dependencies and recordings. The server listens on loopback.
 
 ## Desktop builds
 
 Deban can also run in a standalone desktop window. On Apple Silicon Macs with macOS 15 or newer, install Xcode command-line tools, uv and Node.js 22, then run `./scripts/build-macos.sh`. The app is created at `dist/Deban.app`. A build you make yourself uses your Developer ID certificate when available (`DEBAN_MAC_SIGN_ID` can select one), or ad-hoc signing otherwise, and is not notarized. Ad-hoc builds may require permissions to be granted again after rebuilding.
 
-On 64-bit Windows, install uv, Node.js 22, Rust and Tauri CLI 2, then run `./scripts/build-windows.ps1` in PowerShell. The installer is created under `src-tauri/target/release/bundle/`. Desktop builds capture system audio, including audio from other applications, and can optionally include the microphone. Grant the requested system permissions when prompted. The first launch downloads the speech models. Windows builds are unsigned.
+On 64-bit Windows, install uv, Node.js 22, Rust and Tauri CLI 2, then run `./scripts/build-windows.ps1` in PowerShell. The installer is created under `src-tauri/target/release/bundle/`. Desktop builds capture system audio, including audio from other applications, and can optionally include the microphone. Grant the requested system permissions when prompted. The first launch downloads the speech model. Windows builds are unsigned.
 
 Desktop packages contain compiled Python bytecode for Deban's backend instead of its `.py` source files. Third-party runtime files remain in the package. Building does not remove files from the source checkout. The desktop build workflow also uploads the macOS app and Windows installer as artifacts.
 
@@ -107,12 +107,12 @@ This section describes version 1.0.3 and later.
 
 - Deban asks you to confirm that participants agree before capture starts. You can turn the reminder off and back on in Settings.
 - Saving recordings is off on new installations.
-- Speaker recognition with voiceprints is off until you agree to it.
-- Before text is sent to an AI provider for the first time, Deban names the provider and says what is sent.
+- Speaker recognition with voiceprints is off until you agree to it, and its model is not downloaded before that.
+- Before anything is sent to an AI provider for the first time, Deban names the provider and says what is sent. Until you have read this, nothing goes to the provider, not even the connection check.
 
 **Network connections Deban makes:**
 
-- It downloads speech models from Hugging Face the first time they are needed.
+- It downloads the speech model from Hugging Face the first time it is needed, and the speaker model only after you agree to speaker recognition.
 - With a saved AI connection, each start checks it with a short fixed request. The request is sent with your key and contains no meeting content. Testing or saving a connection sends the same kind of request.
 - AI features send text to the provider you chose, as listed below.
 
@@ -122,14 +122,14 @@ Deban has no analytics, crash reporting or automatic update check.
 
 - transcript text, with speaker names
 - the meeting brief, your glossary and your profile
-- excerpts from the documents you selected for that meeting, and no others
+- excerpts from the documents you selected for that meeting, and no others, with their file names or titles
 - from an earlier meeting you continue: its summary, decisions, to-dos and your notes
 - things you said or committed to in earlier meetings, with those meetings' titles and dates
 - questions you ask about a meeting
 
 At start-up Deban may also finish the summary of a meeting that was not closed properly and expand new expertise keywords. The provider's own terms govern what it does with the text. To keep everything on your computer, use a local OpenAI-compatible server or no AI connection.
 
-**Deleting:** deleted meetings, documents and people go to Recently deleted and stay there for 30 days unless you erase them sooner. Deban also keeps automatic copies of its database in `backups/`: the 10 most recent, plus one made before every upgrade of the database format. The upgrade copies are never removed automatically. Deleted text and voiceprints can remain in these copies; in an upgrade copy they stay until you delete the file yourself. Archives you export are also kept in `exports/`.
+**Deleting:** deleted meetings, documents and people go to Recently deleted and stay there for 30 days unless you erase them sooner. Erasing a meeting or document there also removes what follow-up meetings carried over from it, excerpts quoted by alerts and the brief saved to the library. Wording that the AI repeated in other meetings' summaries and alerts, and names written into meeting records, remain. Deban also keeps automatic copies of its database in `backups/`: the 10 most recent, plus one made before every upgrade of the database format. Deleted text and voiceprints can remain in these copies. **Settings → Data & backup** shows how much space they take and can delete them all. Upgrade copies are not removed until you confirm a cleanup there; after that Deban keeps only the two newest. Archives you export are also kept in `exports/`.
 
 ## Known limitations
 
