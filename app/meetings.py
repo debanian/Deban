@@ -189,8 +189,9 @@ def replace_topic_label(meeting_id, old_label, new_label):
         for p in items:
             if isinstance(p, dict):
                 q = {**p, "text": sub(p.get("text", ""))}
-                if q.get("src"):
-                    q["src"] = sub(q["src"])
+                for key in ("src", "native"):
+                    if q.get(key):
+                        q[key] = sub(q[key])
                 out.append(q)
             else:
                 out.append(sub(str(p)))
