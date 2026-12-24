@@ -76,6 +76,9 @@ test('every text exists in the four interface languages', () => {
   for (const lang of Object.keys(CONSENT_STRINGS)) {
     assert.match(CONSENT_STRINGS[lang].consentAiBody('ACME'), /ACME/, `${lang} names the provider`)
   }
+  // Only documents selected for the meeting are sent, and the notice says exactly that.
+  const selected = { en: /documents you selected for this meeting/, ja: /この会議用に選択した資料/, zh: /您为本次会议选择的资料/, 'zh-Hant': /您為本次會議選擇的資料/ }
+  for (const [lang, phrase] of Object.entries(selected)) assert.match(CONSENT_STRINGS[lang].consentAiBody('x'), phrase, lang)
   // Taiwan wording, not converted Simplified Chinese.
   const hant = Object.values(CONSENT_STRINGS['zh-Hant']).map((v) => typeof v === 'function' ? v('x', 'y', 'z') : v).join('')
   assert.doesNotMatch(hant, /数据|數據|默认|默認|软件|网络/)

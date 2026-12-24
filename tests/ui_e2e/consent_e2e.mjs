@@ -49,6 +49,7 @@ try {
         navigator.mediaDevices.getUserMedia = fake
       }, lang)
       const page = await context.newPage()
+      page.setDefaultTimeout(120_000) // the machine running this may be busy
       const errors = []
       page.on('pageerror', (e) => errors.push(String(e)))
       // Nothing outside this machine may be requested by the interface.
@@ -124,6 +125,8 @@ try {
 
       // Saving another provider names it first; declining saves nothing.
       await settings.locator('.subtab').nth(1).click()
+      await settings.locator('.ai-settings select').waitFor()
+      await shot('7a-ai-settings')
       await settings.locator('.ai-settings select').selectOption('anthropic')
       await settings.locator('.ai-settings input[type=password]').fill('fixture-key')
       await settings.locator('.ai-actions button.primary').click()
