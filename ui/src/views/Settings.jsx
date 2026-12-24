@@ -5,6 +5,7 @@ import { api, post, put, del } from '../api.js'
 import InfoTip from '../components/InfoTip.jsx'
 import TrashCard from '../components/TrashCard.jsx'
 import AISettings from '../components/AISettings.jsx'
+import { voiceprintChoice } from '../consent.js'
 
 function useSaved() {
   const [saved, setSaved] = useState(false)
@@ -37,8 +38,10 @@ export default function Settings({ mode, llmOn }) {
   const [savedGl, flashGl] = useSaved()
   const [tab, setTab] = useState('general')
   const [version, setVersion] = useState(null)
+  const [consent, setConsent] = useState(null)
   useEffect(() => {
     api('/settings').then(setCfg)
+    api('/consent').then(setConsent)
     api('/profile').then(setProf)
     api('/glossary').then((g) => setTerms((g || []).join('\n')))
     api('/status', { quiet: true }).then((status) => setVersion(status?.version || null))
@@ -47,6 +50,16 @@ export default function Settings({ mode, llmOn }) {
   const saveCfg = async (patch) => {
     const next = await post('/settings', patch)
     setCfg(next); flashCfg()
+  }
+  const toggleReminder = async (on) => {
+    const next = await post('/consent', { recording_notice: on })
+    if (next) setConsent(next)
+  }
+  const toggleVoiceprint = async (on) => {
+    if (on) await voiceprintChoice()
+    else await post('/consent', { voiceprint: false })
+    const next = await api('/consent')
+    if (next) setConsent(next)
   }
   const saveProf = async () => {
     await put('/profile', prof); flashProf()
@@ -106,6 +119,16 @@ export default function Settings({ mode, llmOn }) {
         <Switch checked={!!cfg.mic_enabled} onChange={(e) => saveCfg({ mic_enabled: e.target.checked })} />
         {T('micEnabled')}<InfoTip>{T('micHint')}</InfoTip>
       </div>
+      {consent && <>
+        <div className="toggle-row" data-setting="recording-notice">
+          <Switch checked={!!consent.recording_notice} onChange={(e) => toggleReminder(e.target.checked)} />
+          {T('setRecordingNotice')}
+        </div>
+        <div className="toggle-row" data-setting="voiceprint">
+          <Switch checked={consent.voiceprint === 'granted'} onChange={(e) => toggleVoiceprint(e.target.checked)} />
+          {T('setVoiceprint')}<InfoTip>{T('setVoiceprintHint')}</InfoTip>
+        </div>
+      </>}
       </Lock>
       </div>
 
@@ -239,6 +262,11 @@ function DataCard() {
   }
   const doImport = async (file) => {
     if (!file) return
+    if (vp) {
+      const state = await api('/consent')
+      if (!state) return
+      if (state.voiceprint === 'undecided' && await voiceprintChoice() === null) return
+    }
     setBusy(true); setResult(null)
     try {
       const fd = new FormData(); fd.append('file', file)
@@ -270,6 +298,7 @@ function DataCard() {
         <div className={'hint ' + (result.error ? 'warn' : 'ok')}>
           {result.error === 'busy' ? T('importBusy') : result.error ? `${T('importFailed')}: ${result.error}`
             : T('importDone', result.meetings, result.skipped, result.utterances, result.speakers_new, result.contexts_new, result.recordings)}
+          {result.voiceprints_skipped ? <div>{T('importVoiceprintsSkipped')}</div> : null}
           {result.errors && result.errors.length ? <div>{result.errors.join(' / ')}</div> : null}
         </div>
       )}

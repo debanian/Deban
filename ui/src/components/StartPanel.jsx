@@ -8,7 +8,7 @@ import { modal } from './Modal.jsx'
 import InfoTip from './InfoTip.jsx'
 import PrioBadge from './PrioBadge.jsx'
 
-export default function StartPanel({ onStart, starting, llmOn }) {
+export default function StartPanel({ onStart, starting, llmOn, aiPending }) {
   const [selected, setSelected] = useState([])
   const [prios, setPrios] = useState({})
   const [brief, setBrief] = useState('')
@@ -328,7 +328,7 @@ export default function StartPanel({ onStart, starting, llmOn }) {
             <span className="tr" />
           </label>
         </div>
-        {!llmOn && <div className="hint">{T('aiUnavailable')}</div>}
+        {!llmOn && !aiPending && <div className="hint">{T('aiUnavailable')}</div>}
         <div className="form-row">
           <label><IcLanguage size={15} /> {T('langSrc')}</label>
           <select value={srcLang} onChange={(e) => saveLanguage({ src_lang: e.target.value })}>
