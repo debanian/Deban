@@ -39,6 +39,10 @@ _items = {}
 _status = {"active": "", "file": "", "done": 0, "total": 0, "error": "", "updated": 0.0}
 
 
+def file_url(repo, name):
+    return f"https://huggingface.co/{repo}/resolve/{REVISIONS[repo]}/{name}?download=true"
+
+
 def local_dir(repo):
     return config.DATA_DIR / "models" / repo.replace("/", "--")
 
@@ -149,7 +153,7 @@ def ensure(repo, force=False):
                 _progress(key, done=0, total=0)
                 log.info("models: downloading %s", key)
                 try:
-                    _fetch(f"https://huggingface.co/{repo}/resolve/{REVISIONS[repo]}/{f}?download=true", dest, key=key)
+                    _fetch(file_url(repo, f), dest, key=key)
                     if _digest(dest) != hashes[f]:
                         dest.unlink(missing_ok=True)
                         raise IOError(f"integrity check failed for {f}")
