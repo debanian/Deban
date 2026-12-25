@@ -396,19 +396,21 @@ class ReasoningEngine:
         marked once it has gone out, so a caller can tell how far a failure got."""
         typ = answers.text(data, "type").strip().upper()
         said = answers.number(data, "confidence")
+        addressed = lane in self.ADDRESSED_LANES
         typed = typ in KNOWN_TYPES
         if not typed:
             if not any(answers.text(data, f).strip() for f in ("question", "reply_src", "reply_guide")):
                 raise LLMUnavailable("no_usable_answer")
-            typ, said = "CONSIDER", None  # no verdict, but something worth a look
+            # No verdict: worth a look if the user was spoken to, otherwise nothing to interrupt with.
+            typ, said = "CONSIDER" if addressed else "NONE", None
             data = {**data, "question": answers.text(data, "question").strip() or trigger_text}
         if typ == "RESPOND" and lane not in self.DIRECT_LANES:
             typ = "CONSIDER"
         typ0 = typ
-        conf = 1.0 if said is None else said  # no readable confidence filters nothing
+        conf = said if said is not None else 1.0 if addressed else 0.0  # none given passes no topic threshold
         why = answers.text(data, "why").strip()
         thr = lambda k: float(config.get(f"{k}_threshold")) + self.lane_bumps.get(lane, 0.0)
-        drop = ("llm_none", "") if typ0 == "NONE" else None
+        drop = (("llm_none", "") if typed else ("no_verdict", "")) if typ0 == "NONE" else None
         if typ == "RESPOND" and conf < thr("respond"):
             typ = "CONSIDER"
         for k in ("consider", "contribute", "ask"):
@@ -437,7 +439,7 @@ class ReasoningEngine:
                      _for_log(str(data.get("situation", "")).lower(), KNOWN_SITUATIONS))
             drop = ("agenda_report", str(data.get("situation", "")))
             typ = "NONE"
-        if typed and lane in ("topic_keyword", "problem") and typ in ("RESPOND", "CONSIDER"):
+        if lane in ("topic_keyword", "problem") and typ in ("RESPOND", "CONSIDER"):
             if str(data.get("situation", "")).lower() == "problem":
                 typ = "CONSIDER"
                 log.info("engine: lane=topic_keyword llm=%s situation=problem → CONSIDER", _for_log(typ0, KNOWN_TYPES))
@@ -475,7 +477,7 @@ class ReasoningEngine:
         if typ not in ("RESPOND", "CONSIDER", "CONTRIBUTE", "ASK"):
             _dbg("NONE", "threshold / lane rule")
             log.info("engine: lane=%s llm=%s conf=%.2f → no alert", lane, _for_log(typ0, KNOWN_TYPES), conf)
-            if typ0 in ("RESPOND", "CONSIDER") or lane in ("name", "user_rule"):
+            if typ0 in ("RESPOND", "CONSIDER") or lane in ("name", "user_rule") or not typed:
                 r, d = drop or ("llm_none", "")
                 self._log_near_miss(meeting_id, utterance_id, trigger_text, trigger_spk,
                                     lane, typ0, conf, why, reason=r, detail=d)
@@ -561,6 +563,7 @@ class ReasoningEngine:
 
     NAME_REPEAT_SEC = 12.0
     DIRECT_LANES = {"name", "user_rule"}
+    ADDRESSED_LANES = {"name", "name_fuzzy", "user_rule"}  # the user was spoken to, or asked to be told
 
     STYLES = {
         "positive": "Positive and cooperative (agree, offer to help, or report progress)",
