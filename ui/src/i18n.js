@@ -400,6 +400,16 @@ Object.assign(I18N.en, {
 })
 
 Object.assign(I18N.zh, {
+  unreadableFile: (path) => `这个文件读不了，已原样保留，Deban 不会覆盖它：${path}。请用文本编辑器另存为 UTF-8，或把它移到别处重新开始，然后重新打开设置。`,
+})
+Object.assign(I18N.ja, {
+  unreadableFile: (path) => `このファイルは読み込めないため、そのまま残しています。Deban が上書きすることはありません：${path}。テキストエディタで UTF-8 として保存し直すか、別の場所へ移して作り直してから、設定を開き直してください。`,
+})
+Object.assign(I18N.en, {
+  unreadableFile: (path) => `This file cannot be read. It has been left as it is, and Deban will not write over it: ${path}. Save it as UTF-8 in a text editor, or move it elsewhere to start again, then reopen Settings.`,
+})
+
+Object.assign(I18N.zh, {
   desktopAudioLost: '系统音频采集已停止，会议正在保存。请检查系统权限和音频设备。',
   desktopWelcome: '欢迎使用 Deban', desktopPermissionIntro: '请设置会议所需的系统权限。会议中会采集系统声音，包括其他应用播放的声音。',
   desktopScreen: '系统音频',
