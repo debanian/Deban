@@ -3,9 +3,10 @@
 //
 //   node tests/ui_e2e/windows_shell.mjs <path to Deban.exe>
 //
-// The window is inspected through WebView2's debugging port. The app passes its
-// own browser arguments, so the port is turned on with WebView2's registry
-// override, for this run only. Model downloads are sent to a dead proxy.
+// The window is inspected through WebView2's debugging port. WebView2 ignores
+// outside settings once an app passes its own browser arguments, so this needs a
+// test build whose window is created with --remote-debugging-port=9222. The
+// product code never opens it. Model downloads are sent to a dead proxy.
 import { spawn, execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
@@ -23,9 +24,6 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 mkdirSync(data, { recursive: true })
 writeFileSync(join(data, 'config.json'), JSON.stringify({ desktop_onboarded: true }))
 
-const POLICY = 'HKCU\\Software\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments'
-const NAME = exe.split(/[\\/]/).pop()
-execFileSync('reg', ['add', POLICY, '/v', NAME, '/t', 'REG_SZ', '/d', '--remote-debugging-port=9222', '/f'])
 
 const app = spawn(exe, [], {
   env: {
@@ -130,6 +128,5 @@ try {
   console.log('passed')
 } finally {
   try { execFileSync('taskkill', ['/PID', String(app.pid), '/T', '/F'], { stdio: 'ignore' }) } catch {}
-  try { execFileSync('reg', ['delete', POLICY, '/v', NAME, '/f'], { stdio: 'ignore' }) } catch {}
 }
 process.exit(0)
