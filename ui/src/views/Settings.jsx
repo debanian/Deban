@@ -274,10 +274,12 @@ function BackupsCard() {
       <h3>{T('backupsTitle')}</h3>
       <div>{T('backupsAutomatic', info.periodic.count, megabytes(info.periodic.bytes))}</div>
       <div>{T('backupsUpgrade', info.upgrade.count, megabytes(info.upgrade.bytes))}</div>
+      {info.earlier.count > 0 && <div data-earlier-copy>{T('backupsEarlier', megabytes(info.earlier.bytes))}</div>}
+      {info.earlier.damaged && <div className="hint warn" data-earlier-damaged>{T('backupsEarlierDamaged')}</div>}
       <div className="hint" style={{ margin: '6px 0 10px' }}>{T('backupsHint')}</div>
       <div className="form-row">
-        <button className="ghost" data-action="delete-backups" disabled={!info.periodic.count && !info.upgrade.count}
-                onClick={() => run('/backups/delete', T('backupsDeleteConfirm'), T('backupsDelete'))}>{T('backupsDelete')}</button>
+        <button className="ghost" data-action="delete-backups" disabled={!info.periodic.count && !info.upgrade.count && !info.earlier.count}
+                onClick={() => run('/backups/delete', info.earlier.count ? `${T('backupsDeleteConfirm')} ${T('backupsDeleteEarlier')}` : T('backupsDeleteConfirm'), T('backupsDelete'))}>{T('backupsDelete')}</button>
         {!info.cleanup_agreed && info.upgrade.count > keep && (
           <button className="ghost" data-action="keep-newest"
                   onClick={() => run('/backups/keep-newest', T('backupsKeepNewestConfirm', keep), T('backupsDelete'))}>{T('backupsKeepNewest', keep)}</button>

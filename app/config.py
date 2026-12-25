@@ -54,6 +54,7 @@ DEFAULTS = {
 
 _lock = threading.Lock()
 _cfg = None
+hold_defaults = False  # nothing is written while the earlier data has no copy
 
 
 def _config_path():
@@ -102,7 +103,8 @@ def load():
     with _lock:
         if _cfg is None:
             ensure_dirs()
-            _keep_previous_defaults()
+            if not hold_defaults:
+                _keep_previous_defaults()
             cfg = dict(DEFAULTS)
             try:
                 cfg.update({k: v for k, v in json.loads(_config_path().read_text()).items() if k in DEFAULTS})
@@ -136,6 +138,13 @@ def _system_lang():
     if language.startswith(("ja", "en")):
         return language[:2]
     return None
+
+
+def reload():
+    global _cfg
+    with _lock:
+        _cfg = None
+    return load()
 
 
 def get(key):
@@ -181,7 +190,10 @@ def update(patch: dict):
                 continue
             cfg[k] = v
             disk[k] = v
-        _config_path().write_text(json.dumps(disk, ensure_ascii=True, indent=2), encoding="utf-8")
+        # While the earlier data has no copy, its settings file is part of what
+        # must stay as it is (the page saves its language as soon as it opens).
+        if not hold_defaults:
+            _config_path().write_text(json.dumps(disk, ensure_ascii=True, indent=2), encoding="utf-8")
     return cfg
 
 
