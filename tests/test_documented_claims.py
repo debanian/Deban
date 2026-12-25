@@ -141,8 +141,8 @@ from app import config, exporter
 
 config.ensure_dirs()
 glossary, profile = config.DATA_DIR / "glossary.txt", config.DATA_DIR / "profile.yaml"
-glossary.write_text("シングル・サインオン\\n", encoding="utf-8")
-profile.write_text("name: 佐藤\\n", encoding="utf-8")
+glossary.write_text("シングル・サインオン\\n", encoding="utf-8", newline="\\n")
+profile.write_text("name: 佐藤\\n", encoding="utf-8", newline="\\n")
 archive = config.DATA_DIR / "before.deban"
 exporter.export_archive(archive)
 with zipfile.ZipFile(archive) as z:
