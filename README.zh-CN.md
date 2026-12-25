@@ -1,4 +1,6 @@
-<h1 align="center"><img src="ui/public/icon-mark.png" alt="" width="48" align="absmiddle"> Deban</h1>
+<h1 align="center"><img src="ui/public/icon-mark.png" alt="" width="48" align="absmiddle"> Deban Meeting</h1>
+
+<p align="center">安装后显示为“Deban”。</p>
 
 [English](README.md) | 简体中文 | [日本語](README.ja.md)
 
@@ -7,7 +9,7 @@
 - **[下载 Mac 版](https://github.com/debanian/Deban/releases/latest/download/Deban-macos-arm64.dmg)**：Apple Silicon，macOS 15 或更高版本
 - **[下载 Windows 版（beta）](https://github.com/debanian/Deban/releases/latest/download/Deban-windows-x64-setup.exe)**：x64。安装包未做代码签名，尚未在实体电脑上验证；[查看 Windows 会出现的提示](#windows-桌面版)
 
-Deban 可作为桌面应用或在浏览器中运行，在电脑本地转写会议音频。你可以保存录音、编辑字幕和搜索历史会议。配置 AI 连接后，还可以使用翻译、建议回答和会议总结。
+会议助手 Deban Meeting 可作为桌面应用或在浏览器中运行，在电脑本地转写会议音频。你可以保存录音、编辑字幕和搜索历史会议。配置 AI 连接后，还可以使用翻译、建议回答和会议总结。
 
 Deban 目前由 AI 团队运营和维护。
 
@@ -73,11 +75,11 @@ uv run --frozen python main.py
 
 ## 桌面版构建
 
-Deban 也可以在独立桌面窗口中运行。在 Apple Silicon、macOS 15 或更高版本上，安装 Xcode 命令行工具、uv 和 Node.js 22，然后运行 `./scripts/build-macos.sh`，应用生成在 `dist/Deban.app`。
+Deban Meeting 也可以在独立桌面窗口中运行。在 Apple Silicon、macOS 15 或更高版本上，安装 Xcode 命令行工具、uv 和 Node.js 22，然后运行 `./scripts/build-macos.sh`，应用生成在 `dist/Deban.app`。
 
 在 64 位 Windows 上，安装 uv、Node.js 22、Rust 和 Tauri CLI 2，在 PowerShell 中运行 `./scripts/build-windows.ps1`，安装包生成在 `src-tauri/target/release/bundle/`。桌面版采集系统声音，包括其他应用的声音，也可以选择录制麦克风；请按提示授予系统权限。首次启动会下载语音模型。Windows 构建未签名；自行构建的 macOS 应用优先使用可用的 Developer ID 证书（可通过 `DEBAN_MAC_SIGN_ID` 指定），否则使用临时签名，且未进行公证。临时签名的应用重新构建后可能需要再次授权。
 
-桌面安装包中的 Deban 后端以 Python 字节码提供，不包含其 `.py` 源文件；第三方运行时文件会保留。构建不会删除源码仓库中的文件。桌面构建工作流也会上传 macOS 应用和 Windows 安装包。
+桌面安装包中的 Deban Meeting 后端以 Python 字节码提供，不包含其 `.py` 源文件；第三方运行时文件会保留。构建不会删除源码仓库中的文件。桌面构建工作流也会上传 macOS 应用和 Windows 安装包。
 
 用于 GitHub Release 的 macOS 安装包需要 Developer ID 证书和可用的 Apple 公证凭据。先运行 `./scripts/build-macos.sh`，再运行 `./scripts/package-macos-release.sh`；后者生成经过签名、公证及验证的 `dist/Deban-<版本>-macos-arm64.dmg` 和 SHA-256 文件。默认使用钥匙串公证配置 `deban`，可用 `DEBAN_NOTARY_PROFILE` 覆盖。普通桌面构建工作流产物没有经过公证。
 
@@ -113,13 +115,13 @@ Key 保存在本地服务的数据目录中。发送给服务商的内容见[隐
 - 使用声纹的说话人识别在你同意之前是关闭的，认人模型也不会提前下载。
 - 第一次向某个 AI 服务商发送任何内容之前，会显示服务商名称和发送内容。在你看过说明之前，什么都不会发给该服务商，连接检查也不会。
 
-**Deban 发起的网络连接：**
+**Deban Meeting 发起的网络连接：**
 
 - 首次需要语音模型时从 Hugging Face 下载；说话人模型在你同意说话人识别后才下载。
 - 已保存 AI 连接时，每次启动会用一条简短的固定请求检查连接。请求用你的密钥发送，不含任何会议内容。测试或保存连接时也发送同类请求。
 - AI 功能会把下列内容发送给你选择的服务商。
 
-Deban 没有使用情况分析、崩溃上报，也没有自动检查更新。
+Deban Meeting 没有使用情况分析、崩溃上报，也没有自动检查更新。
 
 **AI 功能发送的内容**（按需）：
 
@@ -132,7 +134,7 @@ Deban 没有使用情况分析、崩溃上报，也没有自动检查更新。
 
 启动时还可能为未正常结束的会议补做总结，以及扩展新增专长的关键词。服务商如何处理这些文字，以它的条款为准。如果希望所有内容都留在本机，请使用本地的 OpenAI 兼容服务，或不连接 AI。
 
-**删除：** 删除的会议、资料和人员会进入“最近删除”，除非提前清除，否则保留 30 天。在那里清除会议或资料时，接续会议沿用的内容、提醒里引用的片段和存进资料库的会议简介会一起清除。AI 在其他会议的总结和提醒里转述过的内容，以及会议记录里已经写下的姓名会保留，别的会议也在用的会议简介同样保留。Deban 还会在 `backups/` 中自动保存数据库副本：最近 10 份，另外每次数据库结构升级前都会留一份。删除的文字和声纹可能留在这些副本中。在**设置 → 数据与备份**中可以查看它们占用的空间，并一键全部删除。升级前的副本在你于该处确认清理之前不会被删除；确认之后只保留最新两份。导出的归档也会在 `exports/` 中保留一份。
+**删除：** 删除的会议、资料和人员会进入“最近删除”，除非提前清除，否则保留 30 天。在那里清除会议或资料时，接续会议沿用的内容、提醒里引用的片段和存进资料库的会议简介会一起清除。AI 在其他会议的总结和提醒里转述过的内容，以及会议记录里已经写下的姓名会保留，别的会议也在用的会议简介同样保留。Deban Meeting 还会在 `backups/` 中自动保存数据库副本：最近 10 份，另外每次数据库结构升级前都会留一份。删除的文字和声纹可能留在这些副本中。在**设置 → 数据与备份**中可以查看它们占用的空间，并一键全部删除。升级前的副本在你于该处确认清理之前不会被删除；确认之后只保留最新两份。导出的归档也会在 `exports/` 中保留一份。
 
 ## 已知限制
 
@@ -149,10 +151,10 @@ Deban 没有使用情况分析、崩溃上报，也没有自动检查更新。
 
 默认数据目录为 `~/.local/share/deban`。设置了 `$XDG_DATA_HOME` 时，使用 `$XDG_DATA_HOME/deban`。也可以设置 `MC_DATA_DIR` 指定其他目录。后端日志文件名为 `app.log`，只记录编号、数量和耗时，不记录会议内容。
 
-从旧版 Deban 迁移时，先在旧版下载 `.deban` 归档，再通过**设置 → 数据与备份**导入。导入会按会议去重。归档不包含 API Key 和 AI 连接设置。
+从旧版 Deban Meeting 迁移时，先在旧版下载 `.deban` 归档，再通过**设置 → 数据与备份**导入。导入会按会议去重。归档不包含 API Key 和 AI 连接设置。
 
 参见[更新日志](CHANGELOG.md)和[第三方声明](THIRD_PARTY_NOTICES.md)。
 
 ## 许可证
 
-Deban 使用 [MIT 许可证](LICENSE)。
+Deban Meeting 使用 [MIT 许可证](LICENSE)。
