@@ -61,6 +61,7 @@ export default function App() {
   }, [])
   const [aiPending, setAiPending] = useState(false)
   const [tidying, setTidying] = useState(false)
+  const [undeleted, setUndeleted] = useState(0)
   const showAiNotice = () => api('/consent', { quiet: true }).then((state) => { if (state?.ai) return aiNotice(state.ai) })
   // A connection saved before this notice existed: show it once the app is open.
   useEffect(() => { if (desktopOnboarding === false) showAiNotice() }, [desktopOnboarding])
@@ -156,6 +157,7 @@ export default function App() {
           if ('llm_on' in ev) setLlmOn(ev.llm_on !== false)
           if ('ai_notice_pending' in ev) setAiPending(!!ev.ai_notice_pending)
           if ('tidying' in ev) setTidying(!!ev.tidying)
+          if ('undeleted' in ev) setUndeleted(ev.undeleted || 0)
           if ('ready' in ev) setReady(ev.ready !== false && !ev.asr_loading)
           if (ev.boot_error) setBootError(ev.boot_error)
           if ('asr_error' in ev) setAsrError(ev.asr_error || '')
@@ -438,6 +440,7 @@ export default function App() {
             {' '}<button onClick={async () => { setAsrError(''); await post('/models/prepare', {}) }}>{T('fatalRetry')}</button>
           </div>}
           {tidying && <div className="live-notice" role="status" data-notice="tidying">{T('tidying')}</div>}
+          {undeleted > 0 && <div className="live-notice" role="status" data-notice="undeleted">{T('undeletedBanner', undeleted)}</div>}
           {aiPending && <div className="live-notice">{T('aiNoticePending')}
             {' '}<button onClick={showAiNotice}>{T('aiNoticeShow')}</button>
           </div>}
