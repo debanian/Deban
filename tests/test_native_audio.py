@@ -1,4 +1,5 @@
 import io
+import json
 import os
 import pathlib
 import subprocess
@@ -130,6 +131,40 @@ with patch('app.audio.desktop.create_source', return_value=source):
             result = subprocess.run([sys.executable, '-c', code, data_dir], cwd=ROOT,
                                     capture_output=True, text=True, check=True)
             self.assertEqual(result.stdout.strip(), 'True')
+
+    def test_two_stops_at_once_close_the_pipe_once(self):
+        code = """
+import json, os, threading, time
+from types import SimpleNamespace
+from app.audio.mac import MacAudioSource
+source = MacAudioSource()
+read, write = os.pipe()
+source._fd = read
+ended = []
+source.proc = SimpleNamespace(terminate=lambda: ended.append('terminate'), wait=lambda timeout: time.sleep(.2))
+closed, errors, close = [], [], os.close
+def slow(fd):  # the other stop arrives while this one is still closing
+    closed.append(fd == read)
+    time.sleep(.2)
+    close(fd)
+os.close = slow
+def stop():
+    try:
+        source.stop()
+    except Exception as error:
+        errors.append(type(error).__name__)
+threads = [threading.Thread(target=stop) for _ in range(2)]
+for thread in threads:
+    thread.start()
+for thread in threads:
+    thread.join()
+print(json.dumps([closed, ended, errors]))
+"""
+        with tempfile.TemporaryDirectory() as data_dir:
+            result = subprocess.run([sys.executable, '-c', code], cwd=ROOT, env={**os.environ, 'MC_DATA_DIR': data_dir},
+                                    capture_output=True, text=True, timeout=60)
+        self.assertEqual(result.returncode, 0, result.stderr[-2000:])
+        self.assertEqual(json.loads(result.stdout), [[True], ['terminate'], []])
 
     def test_unsupported_platform_is_rejected(self):
         from unittest.mock import patch

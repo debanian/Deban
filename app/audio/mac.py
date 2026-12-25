@@ -1,6 +1,7 @@
 import os
 import select
 import subprocess
+import threading
 import time
 import numpy as np
 from .base import AudioSource, SAMPLE_RATE
@@ -15,6 +16,7 @@ class MacAudioSource(AudioSource):
         self.proc = None
         self._fd = None
         self._awaiting_ready = False
+        self._closing = threading.Lock()
 
     def start(self):
         fifo = os.environ.get('MC_AUDIO_FIFO')
@@ -88,13 +90,16 @@ class MacAudioSource(AudioSource):
             return (TAGS[tag], samples)
 
     def stop(self):
-        if self._fd is not None:
-            os.close(self._fd)
-            self._fd = None
-        if self.proc:
-            self.proc.terminate()
+        # The capture thread and whoever ends the meeting may stop at once. Only one
+        # of them gets each thing: a number closed twice may be another file by then.
+        with self._closing:
+            fd, self._fd = self._fd, None
+            proc, self.proc = self.proc, None
+        if fd is not None:
+            os.close(fd)
+        if proc:
+            proc.terminate()
             try:
-                self.proc.wait(timeout=2)
+                proc.wait(timeout=2)
             except subprocess.TimeoutExpired:
-                self.proc.kill()
-            self.proc = None
+                proc.kill()
