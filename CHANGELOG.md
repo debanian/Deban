@@ -17,7 +17,8 @@
 - Nothing is sent to an AI provider before you have read the notice, including the check at start-up and “Test connection”.
 - The speaker recognition model is downloaded only after you agree to speaker recognition.
 - The AI notice also names the file names or titles of selected documents and what is taken from earlier meetings.
-- When the interface language differs from the meeting language, alerts say in your language what is being asked, suggested replies show their meaning (with checked furigana for Japanese), and meeting summaries include your language. These are model-written; check them before relying on them.
+- When the interface language differs from the meeting language, alerts say in your language what is being asked, suggested replies show their meaning, and meeting summaries include your language. These are model-written; check them before relying on them.
+- Those explanations are shown only when they are in your language. When the AI model leaves one out or answers in the meeting language, Deban asks it once more for a translation, which is one more request to your AI provider with that text, and leaves the line out if that does not work either. A meeting is saved with its summary first; missing translations are added a little later.
 - The notice shown before text is sent to an AI provider also names decisions, to-dos and the questions you ask.
 - Deban now tells the AI not to make up dates, numbers or promises in suggested replies, and to suggest a short holding reply when your answer is not known. This changes what is sent to the AI provider in every language.
 - The status shown during a meeting now reads “In meeting” (会议中, 会議中) instead of wording that suggested people were being monitored.

@@ -18,7 +18,7 @@ from .config import DATA_DIR
 
 # Loggers whose messages Deban writes itself.
 OWN_LOGGERS = {"asr", "audio", "consent", "context", "db", "engine", "exporter", "llm", "main", "memory",
-               "models", "pipeline", "recorder", "server", "speakers", "trash", "vad"}
+               "models", "native", "pipeline", "recorder", "server", "speakers", "trash", "vad"}
 
 
 def describe(error):
