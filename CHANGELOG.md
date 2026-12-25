@@ -23,6 +23,7 @@
 - The status shown during a meeting now reads “In meeting” (会议中, 会議中) instead of wording that suggested people were being monitored.
 - Settings shows the space used by database backups and can delete them. After you confirm once, only the two newest copies made before a database upgrade are kept.
 - Text and Markdown files saved as UTF-8, UTF-16 with a byte order mark, Shift_JIS or GB18030 are read the same way on macOS and Windows. A file whose encoding cannot be told is not added; save it as UTF-8. If a file added earlier shows garbled characters, delete it and add it again.
+- The glossary and the profile are saved as UTF-8. Before, they were saved in the Windows system encoding, so that saving text the system encoding cannot hold, such as Simplified Chinese on Japanese Windows, failed and could leave the file empty. Files saved earlier are still read. A file that cannot be read is kept as it is and Settings says so.
 - Western European, Traditional Chinese and Korean text files that are not UTF-8 are now asked to be saved as UTF-8 first. Very short files can still be read wrongly without a message.
 
 ## 1.0.2
