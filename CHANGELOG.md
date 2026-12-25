@@ -13,6 +13,7 @@
   Deban cannot bring an emptied file back. If you exported a backup archive (.deban) before it happened, the old text is inside: the archive is a zip file with `settings/glossary.txt` and `settings/profile.yaml`. Importing it does not overwrite the emptied files, so open them and copy the text into Settings. Version 1.0.3 saves both as UTF-8 and still reads files saved earlier. A file that cannot be read is kept as it is, and Settings says so.
 
   One thing is as before: a glossary or expertise list written by 1.0.2 or earlier and then moved to a Windows with another system language (for example from Simplified Chinese to Japanese) may be read as the wrong characters without any warning, so look at it before you save.
+- **macOS: exporting, downloading, adding files and importing a backup now work.** In 1.0.2 and earlier the Mac app could not save or choose files. Exporting a meeting as Markdown or SRT, or downloading a recording or a document, replaced the app with the file itself, with no way back except quitting Deban, and saved nothing. “Download .deban archive”, “Upload” and importing an archive did nothing, so the Mac app could not make a backup. These now open the system’s Save and Open windows, and you choose where a file goes.
 - Saving recordings is off by default for new installations. Existing installations keep their current behavior.
 - Before a meeting starts, Deban asks you to confirm that everyone taking part knows and agrees. You can turn the reminder off and on again in Settings.
 - Speaker recognition (voiceprints) now needs your agreement first, including on existing installations. Without it no voiceprints are extracted, saved or compared; saved ones are kept. You can delete the voiceprint of your own voice.
@@ -22,12 +23,14 @@
 - When every alert type is turned off, nothing is sent to the AI provider to judge alerts.
 - Telemetry of the bundled Hugging Face library is turned off.
 - A meeting that ends on its own without a single line of speech is no longer reported as saved. A warning to check system permissions and audio devices stays on screen; the macOS app adds a button that opens the Screen & System Audio Recording settings, also found in Settings.
+- When a meeting ends, its recording is now written first. Before, it was written only after part of the summary had come back from the AI provider, so quitting while a slow model was still working lost the whole recording.
 - A web meeting no longer ends when the computer is busy for more than five seconds: the page keeps the audio and waits about 30 seconds. If it has to give up, or desktop audio capture stops, the reason stays on screen instead of “Previous meeting archived”.
 - The first meeting after installing or starting Deban no longer waits for the speech detector to load, which in the web app could end that meeting right away. It now loads while the speech model is being prepared.
 - Erasing from Recently deleted now overwrites the data in the database file and also removes what follow-up meetings carried over, quoted excerpts and saved meeting briefs. A brief that another meeting also uses is kept. The first start of this version clears what earlier erasing left behind, where that can be told for certain, and rewrites the database, which can take a few minutes with a lot of history. Imported meetings now point at the right documents and meetings in their sources.
 - Meetings erased for good before the upgrade may have left their automatically saved meeting brief (named 会议简介 with date and time) in the document library. Deban cannot tell for certain which briefs those are, so it keeps them; delete them yourself.
 - Erasing a document no longer deletes the file of the same document uploaded again, and restoring a meeting brings back your commitments and missed alerts.
 - Erasing now deletes recordings and document files in the current data folder only, also after the folder has been copied or moved. Before, it deleted them where they were first saved. If a file cannot be deleted, is outside the data folder or cannot be found, Deban says which one.
+- **A backup made after moving or copying the data folder now contains the recordings and document files.** In 1.0.2 and earlier, if the data folder had been moved, or copied and the old one deleted, **Download .deban archive** left out every recording and original document file without saying so; transcripts, minutes and the text of documents were included. If you made a backup that way, export again with this version, while the files are still there. When a file is really gone, Deban now says how many were left out and which meetings they concern, at export and at import, and after an import it shows the numbers the archive lists and says when they do not match. Importing skips meetings that are already there, so importing a complete backup over an incomplete one does not add the recordings. This changes export and import only: in a moved data folder the app itself still cannot play those recordings or open those files.
 - Nothing is sent to an AI provider before you have read the notice, including the check at start-up and “Test connection”.
 - The speaker recognition model is downloaded only after you agree to speaker recognition.
 - The AI notice also names the file names or titles of selected documents and what is taken from earlier meetings.
@@ -42,6 +45,10 @@
 - Settings shows the space used by database backups and can delete them. After you confirm once, only the two newest copies made before a database upgrade are kept.
 - Text and Markdown files saved as UTF-8, UTF-16 with a byte order mark, Shift_JIS or GB18030 are read the same way on macOS and Windows. A file whose encoding cannot be told is not added; save it as UTF-8. If a file added earlier shows garbled characters, delete it and add it again.
 - Western European, Traditional Chinese and Korean text files that are not UTF-8 are now asked to be saved as UTF-8 first. Very short files can still be read wrongly without a message.
+
+### Known issues
+
+- macOS app: clicking a cited document on an alert card during a meeting still does nothing, because the card asks for a new window. The same citation in History opens inside the app.
 
 ## 1.0.2
 
