@@ -187,6 +187,13 @@ def token_in(page):
 
 
 class StartTests(unittest.TestCase):
+    def folder(self):
+        """A temporary folder removed last, after the process is gone and its output
+        closed: Windows cannot delete a file that is open."""
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        return pathlib.Path(folder.name)
+
     def start(self, data, port, **env):
         out = open(data.parent / "output.txt", "w+", encoding="utf-8")
         self.addCleanup(out.close)
@@ -225,59 +232,59 @@ class StartTests(unittest.TestCase):
                       if p.is_file() and any(s.encode() in p.read_bytes() for s in secrets))
 
     def test_the_desktop_shells_code_opens_the_window_and_nothing_is_written_down(self):
-        with tempfile.TemporaryDirectory() as d:
-            data, port = pathlib.Path(d) / "data", free_port()
-            code = "desktop-launch-code-" + os.urandom(16).hex()
-            process, out = self.start(data, port, MC_OPEN_CODE_STDIN="1")
-            instance = os.urandom(32).hex()
-            process.stdin.write(code + "\n" + instance + "\n")
-            process.stdin.flush()
-            self.wait(process, port, out)
-            base = f"http://127.0.0.1:{port}"
-            with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(base + "/health", timeout=5) as r:
-                self.assertEqual(r.headers["X-Deban-Instance"], instance)
-            self.assertEqual(fetch(f"{base}/api/history")[0], 401)
-            token = token_in(fetch(f"{base}/open?code={code}")[1])
-            self.assertEqual(fetch(f"{base}/api/history", token)[0], 200)
-            self.assertIsNone(token_in(fetch(f"{base}/open?code={code}")[1]))
-            if sys.platform != "win32":
-                seen = subprocess.run(["ps", "eww", "-p", str(process.pid)], capture_output=True, text=True).stdout
-                self.assertNotIn(code, seen)
-                self.assertNotIn(token, seen)
-            self.stop(process)
-            self.assertEqual(self.files_containing(pathlib.Path(d), [token, code]), [])
+        d = self.folder()
+        data, port = d / "data", free_port()
+        code = "desktop-launch-code-" + os.urandom(16).hex()
+        process, out = self.start(data, port, MC_OPEN_CODE_STDIN="1")
+        instance = os.urandom(32).hex()
+        process.stdin.write(code + "\n" + instance + "\n")
+        process.stdin.flush()
+        self.wait(process, port, out)
+        base = f"http://127.0.0.1:{port}"
+        with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(base + "/health", timeout=5) as r:
+            self.assertEqual(r.headers["X-Deban-Instance"], instance)
+        self.assertEqual(fetch(f"{base}/api/history")[0], 401)
+        token = token_in(fetch(f"{base}/open?code={code}")[1])
+        self.assertEqual(fetch(f"{base}/api/history", token)[0], 200)
+        self.assertIsNone(token_in(fetch(f"{base}/open?code={code}")[1]))
+        if sys.platform != "win32":
+            seen = subprocess.run(["ps", "eww", "-p", str(process.pid)], capture_output=True, text=True).stdout
+            self.assertNotIn(code, seen)
+            self.assertNotIn(token, seen)
+        self.stop(process)
+        self.assertEqual(self.files_containing(d, [token, code]), [])
 
     def test_without_a_terminal_the_link_goes_to_a_private_file(self):
-        with tempfile.TemporaryDirectory() as d:
-            data, port = pathlib.Path(d) / "data", free_port()
-            process, out = self.start(data, port)
-            self.wait(process, port, out)
-            link_file = data / "open-link.txt"
-            for _ in range(100):  # written just after the port starts listening
-                if link_file.exists() and link_file.read_text(encoding="utf-8").endswith("\n"):
-                    break
-                time.sleep(0.05)
-            link = link_file.read_text(encoding="utf-8").strip()
-            self.assertTrue(link.startswith(f"http://127.0.0.1:{port}/open?code="))
-            if sys.platform != "win32":
-                self.assertEqual(stat.S_IMODE(link_file.stat().st_mode), 0o600)
-            token = token_in(fetch(link)[1])
-            self.assertEqual(fetch(f"http://127.0.0.1:{port}/api/history", token)[0], 200)
-            code = link.rsplit("=", 1)[1]
-            out.seek(0)
-            printed = out.read()
-            self.assertNotIn(code, printed)
-            self.assertNotIn(token, printed)
-            self.stop(process)
-            if sys.platform != "win32":  # Windows ends the process without letting it tidy up
-                self.assertFalse(link_file.exists())
-                self.assertEqual(self.files_containing(pathlib.Path(d), [token, code]), [])
+        d = self.folder()
+        data, port = d / "data", free_port()
+        process, out = self.start(data, port)
+        self.wait(process, port, out)
+        link_file = data / "open-link.txt"
+        for _ in range(100):  # written just after the port starts listening
+            if link_file.exists() and link_file.read_text(encoding="utf-8").endswith("\n"):
+                break
+            time.sleep(0.05)
+        link = link_file.read_text(encoding="utf-8").strip()
+        self.assertTrue(link.startswith(f"http://127.0.0.1:{port}/open?code="))
+        if sys.platform != "win32":
+            self.assertEqual(stat.S_IMODE(link_file.stat().st_mode), 0o600)
+        token = token_in(fetch(link)[1])
+        self.assertEqual(fetch(f"http://127.0.0.1:{port}/api/history", token)[0], 200)
+        code = link.rsplit("=", 1)[1]
+        out.seek(0)
+        printed = out.read()
+        self.assertNotIn(code, printed)
+        self.assertNotIn(token, printed)
+        self.stop(process)
+        if sys.platform != "win32":  # Windows ends the process without letting it tidy up
+            self.assertFalse(link_file.exists())
+            self.assertEqual(self.files_containing(d, [token, code]), [])
 
     def test_an_empty_launch_code_stops_the_start(self):
-        with tempfile.TemporaryDirectory() as d:
-            process, out = self.start(pathlib.Path(d) / "data", free_port(), MC_OPEN_CODE_STDIN="1")
-            process.stdin.close()
-            self.assertNotEqual(process.wait(timeout=60), 0)
+        d = self.folder()
+        process, out = self.start(d / "data", free_port(), MC_OPEN_CODE_STDIN="1")
+        process.stdin.close()
+        self.assertNotEqual(process.wait(timeout=60), 0)
 
 
 if __name__ == "__main__":
