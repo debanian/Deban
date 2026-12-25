@@ -1,4 +1,6 @@
-<h1 align="center"><img src="ui/public/icon-mark.png" alt="" width="48" align="absmiddle"> Deban</h1>
+<h1 align="center"><img src="ui/public/icon-mark.png" alt="" width="48" align="absmiddle"> Deban Meeting</h1>
+
+<p align="center">The app appears as “Deban” once installed.</p>
 
 English | [简体中文](README.zh-CN.md) | [日本語](README.ja.md)
 
@@ -7,11 +9,11 @@ English | [简体中文](README.zh-CN.md) | [日本語](README.ja.md)
 - **[Download for Mac](https://github.com/debanian/Deban/releases/latest/download/Deban-macos-arm64.dmg)**: Apple Silicon, macOS 15 or later
 - **[Download for Windows (beta)](https://github.com/debanian/Deban/releases/latest/download/Deban-windows-x64-setup.exe)**: x64. Not code-signed and not yet verified on a physical PC; [see what Windows will show](#windows-desktop-app).
 
-Deban runs as a desktop app or in your browser and transcribes meeting audio on your computer. You can save the recording, edit the transcript and search past meetings. An optional AI connection enables translation, suggested replies and meeting summaries.
+Deban Meeting, a meeting assistant, runs as a desktop app or in your browser and transcribes meeting audio on your computer. You can save the recording, edit the transcript and search past meetings. An optional AI connection enables translation, suggested replies and meeting summaries.
 
 Deban is currently operated and maintained by an AI team.
 
-![Deban during a meeting, showing the transcript and prompts to speak (example data)](assets/screenshot-en.png)
+![Deban Meeting showing the transcript and prompts to speak during a meeting (example data)](assets/screenshot-en.png)
 
 ![A finished meeting with its transcript, summary, decisions and to-dos (example data)](assets/screenshot-history-en.png)
 
@@ -73,11 +75,11 @@ Open [http://127.0.0.1:8765](http://127.0.0.1:8765). The first launch downloads 
 
 ## Desktop builds
 
-Deban can also run in a standalone desktop window. On Apple Silicon Macs with macOS 15 or newer, install Xcode command-line tools, uv and Node.js 22, then run `./scripts/build-macos.sh`. The app is created at `dist/Deban.app`. A build you make yourself uses your Developer ID certificate when available (`DEBAN_MAC_SIGN_ID` can select one), or ad-hoc signing otherwise, and is not notarized. Ad-hoc builds may require permissions to be granted again after rebuilding.
+Deban Meeting can also run in a standalone desktop window. On Apple Silicon Macs with macOS 15 or newer, install Xcode command-line tools, uv and Node.js 22, then run `./scripts/build-macos.sh`. The app is created at `dist/Deban.app`. A build you make yourself uses your Developer ID certificate when available (`DEBAN_MAC_SIGN_ID` can select one), or ad-hoc signing otherwise, and is not notarized. Ad-hoc builds may require permissions to be granted again after rebuilding.
 
 On 64-bit Windows, install uv, Node.js 22, Rust and Tauri CLI 2, then run `./scripts/build-windows.ps1` in PowerShell. The installer is created under `src-tauri/target/release/bundle/`. Desktop builds capture system audio, including audio from other applications, and can optionally include the microphone. Grant the requested system permissions when prompted. The first launch downloads the speech model. Windows builds are unsigned.
 
-Desktop packages contain compiled Python bytecode for Deban's backend instead of its `.py` source files. Third-party runtime files remain in the package. Building does not remove files from the source checkout. The desktop build workflow also uploads the macOS app and Windows installer as artifacts.
+Desktop packages contain compiled Python bytecode for Deban Meeting's backend instead of its `.py` source files. Third-party runtime files remain in the package. Building does not remove files from the source checkout. The desktop build workflow also uploads the macOS app and Windows installer as artifacts.
 
 For a GitHub Release, run `./scripts/build-macos.sh` followed by `./scripts/package-macos-release.sh` with a Developer ID certificate and Apple notarization credentials. The latter produces a signed, notarized and verified `dist/Deban-<version>-macos-arm64.dmg` and SHA-256 file. The keychain profile defaults to `deban` and can be changed with `DEBAN_NOTARY_PROFILE`. Artifacts from the ordinary desktop build workflow are not notarized.
 
@@ -108,18 +110,18 @@ This section describes version 1.0.3 and later.
 
 **You are asked first:**
 
-- Deban asks you to confirm that participants agree before capture starts. You can turn the reminder off and back on in Settings.
+- Deban Meeting asks you to confirm that participants agree before capture starts. You can turn the reminder off and back on in Settings.
 - Saving recordings is off on new installations.
 - Speaker recognition with voiceprints is off until you agree to it, and its model is not downloaded before that.
-- Before anything is sent to an AI provider for the first time, Deban names the provider and says what is sent. Until you have read this, nothing goes to the provider, not even the connection check.
+- Before anything is sent to an AI provider for the first time, Deban Meeting names the provider and says what is sent. Until you have read this, nothing goes to the provider, not even the connection check.
 
-**Network connections Deban makes:**
+**Network connections Deban Meeting makes:**
 
 - It downloads the speech model from Hugging Face the first time it is needed, and the speaker model only after you agree to speaker recognition.
 - With a saved AI connection, each start checks it with a short fixed request. The request is sent with your key and contains no meeting content. Testing or saving a connection sends the same kind of request.
 - AI features send text to the provider you chose, as listed below.
 
-Deban has no analytics, crash reporting or automatic update check.
+Deban Meeting has no analytics, crash reporting or automatic update check.
 
 **What AI features send**, where relevant:
 
@@ -130,9 +132,9 @@ Deban has no analytics, crash reporting or automatic update check.
 - things you said or committed to in earlier meetings, with those meetings' titles and dates
 - questions you ask about a meeting
 
-At start-up Deban may also finish the summary of a meeting that was not closed properly and expand new expertise keywords. The provider's own terms govern what it does with the text. To keep everything on your computer, use a local OpenAI-compatible server or no AI connection.
+At start-up Deban Meeting may also finish the summary of a meeting that was not closed properly and expand new expertise keywords. The provider's own terms govern what it does with the text. To keep everything on your computer, use a local OpenAI-compatible server or no AI connection.
 
-**Deleting:** deleted meetings, documents and people go to Recently deleted and stay there for 30 days unless you erase them sooner. Erasing a meeting or document there also removes what follow-up meetings carried over from it, excerpts quoted by alerts and the brief saved to the library. Wording that the AI repeated in other meetings' summaries and alerts, and names written into meeting records, remain, as does a saved brief that another meeting also uses. Deban also keeps automatic copies of its database in `backups/`: the 10 most recent, plus one made before every upgrade of the database format. Deleted text and voiceprints can remain in these copies. **Settings → Data & backup** shows how much space they take and can delete them all. Upgrade copies are not removed until you confirm a cleanup there; after that Deban keeps only the two newest. Archives you export are also kept in `exports/`.
+**Deleting:** deleted meetings, documents and people go to Recently deleted and stay there for 30 days unless you erase them sooner. Erasing a meeting or document there also removes what follow-up meetings carried over from it, excerpts quoted by alerts and the brief saved to the library. Wording that the AI repeated in other meetings' summaries and alerts, and names written into meeting records, remain, as does a saved brief that another meeting also uses. Deban Meeting also keeps automatic copies of its database in `backups/`: the 10 most recent, plus one made before every upgrade of the database format. Deleted text and voiceprints can remain in these copies. **Settings → Data & backup** shows how much space they take and can delete them all. Upgrade copies are not removed until you confirm a cleanup there; after that it keeps only the two newest. Archives you export are also kept in `exports/`.
 
 ## Known limitations
 
@@ -149,10 +151,10 @@ At start-up Deban may also finish the summary of a meeting that was not closed p
 
 Data is stored under `~/.local/share/deban` by default, or under `$XDG_DATA_HOME/deban` when set. Set `MC_DATA_DIR` to use another directory. The backend log is named `app.log`; it records ids, counts and timings, not meeting content.
 
-To move data from an earlier Deban installation, download a `.deban` archive from the previous installation and import it under **Settings → Data & backup**. Imports deduplicate meetings. API keys and AI connection settings are excluded from archives.
+To move data from an earlier Deban Meeting installation, download a `.deban` archive from the previous installation and import it under **Settings → Data & backup**. Imports deduplicate meetings. API keys and AI connection settings are excluded from archives.
 
 See the [changelog](CHANGELOG.md) and [third-party notices](THIRD_PARTY_NOTICES.md).
 
 ## License
 
-Deban is released under the [MIT License](LICENSE).
+Deban Meeting is released under the [MIT License](LICENSE).

@@ -2,6 +2,7 @@
 
 ## 1.0.3
 
+- The meeting app is now called Deban Meeting. The app appears as “Deban” once installed.
 - Saving recordings is off by default for new installations. Existing installations keep their current behavior.
 - Before a meeting starts, Deban asks you to confirm that everyone taking part knows and agrees. You can turn the reminder off and on again in Settings.
 - Speaker recognition (voiceprints) now needs your agreement first, including on existing installations. Without it no voiceprints are extracted, saved or compared; saved ones are kept. You can delete the voiceprint of your own voice.

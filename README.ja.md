@@ -1,4 +1,6 @@
-<h1 align="center"><img src="ui/public/icon-mark.png" alt="" width="48" align="absmiddle"> Deban</h1>
+<h1 align="center"><img src="ui/public/icon-mark.png" alt="" width="48" align="absmiddle"> Deban Meeting</h1>
+
+<p align="center">インストール後、パソコンでは「Deban」と表示されます。</p>
 
 [English](README.md) | [简体中文](README.zh-CN.md) | 日本語
 
@@ -7,7 +9,7 @@
 - **[Mac 版をダウンロード](https://github.com/debanian/Deban/releases/latest/download/Deban-macos-arm64.dmg)**：Apple Silicon、macOS 15 以降
 - **[Windows 版（ベータ）をダウンロード](https://github.com/debanian/Deban/releases/latest/download/Deban-windows-x64-setup.exe)**：x64。コード署名はなく、実機での動作確認はまだ行っていません。[表示される警告と対処](#windows-デスクトップ版)
 
-Deban はデスクトップアプリまたはブラウザで動作し、会議の音声を手元のコンピューターで文字起こしします。録音の保存、文字起こしの編集、過去の会議の検索ができます。AI 接続を設定すると、翻訳、回答案、会議の要約も利用できます。
+会議アシスタント「Deban Meeting」はデスクトップアプリまたはブラウザで動作し、会議の音声を手元のコンピューターで文字起こしします。録音の保存、文字起こしの編集、過去の会議の検索ができます。AI 接続を設定すると、翻訳、回答案、会議の要約も利用できます。
 
 現在、Deban の運営と保守は AI チームが行っています。
 
@@ -73,11 +75,11 @@ uv run --frozen python main.py
 
 ## デスクトップ版のビルド
 
-Deban は独立したデスクトップウィンドウでも利用できます。Apple Silicon と macOS 15 以降の Mac で Xcode コマンドラインツール、uv、Node.js 22 をインストールし、`./scripts/build-macos.sh` を実行すると `dist/Deban.app` が生成されます。
+Deban Meeting は独立したデスクトップウィンドウでも利用できます。Apple Silicon と macOS 15 以降の Mac で Xcode コマンドラインツール、uv、Node.js 22 をインストールし、`./scripts/build-macos.sh` を実行すると `dist/Deban.app` が生成されます。
 
 64 ビット Windows では uv、Node.js 22、Rust、Tauri CLI 2 をインストールし、PowerShell で `./scripts/build-windows.ps1` を実行してください。インストーラーは `src-tauri/target/release/bundle/` に生成されます。デスクトップ版は他のアプリを含むシステム音声を取得し、マイク音声も選択できます。画面の案内に従い権限を許可してください。初回起動時に音声モデルがダウンロードされます。Windows ビルドは未署名です。自分でビルドした macOS アプリは、利用可能な Developer ID 証明書（`DEBAN_MAC_SIGN_ID` で指定可能）、なければアドホック署名を使用し、公証は行いません。アドホック署名では再ビルド後に再許可が必要な場合があります。
 
-デスクトップパッケージには Deban バックエンドの `.py` ソースではなく、コンパイル済み Python バイトコードが含まれます。サードパーティのランタイムファイルは残ります。ビルドによってソースリポジトリのファイルが削除されることはありません。デスクトップビルドのワークフローは macOS アプリと Windows インストーラーも成果物としてアップロードします。
+デスクトップパッケージには Deban Meeting バックエンドの `.py` ソースではなく、コンパイル済み Python バイトコードが含まれます。サードパーティのランタイムファイルは残ります。ビルドによってソースリポジトリのファイルが削除されることはありません。デスクトップビルドのワークフローは macOS アプリと Windows インストーラーも成果物としてアップロードします。
 
 GitHub Release 用 macOS インストーラーには Developer ID 証明書と Apple 公証の認証情報が必要です。`./scripts/build-macos.sh` の後に `./scripts/package-macos-release.sh` を実行すると、署名・公証・検証済みの `dist/Deban-<version>-macos-arm64.dmg` と SHA-256 ファイルが生成されます。キーチェーンのプロファイルは既定で `deban`、`DEBAN_NOTARY_PROFILE` で変更できます。通常のデスクトップビルド成果物は公証されていません。
 
@@ -113,13 +115,13 @@ Key はローカルサーバーのデータディレクトリに保存されま�
 - 声紋を使う話者認識は、同意するまで OFF です。話者モデルもそれまではダウンロードしません。
 - AI サービスに初めて何かを送信する前に、サービス名と送信内容を表示します。説明を確認するまで、接続の確認を含め、そのサービスには何も送信しません。
 
-**Deban が行う通信：**
+**Deban Meeting が行う通信：**
 
 - 音声モデルは初めて必要になったときに Hugging Face からダウンロードします。話者モデルは話者認識に同意した後にだけダウンロードします。
 - AI 接続を保存している場合、起動のたびに短い固定のリクエストで接続を確認します。このリクエストは Key を使って送信され、会議の内容は含みません。接続のテストや保存でも同様のリクエストを送ります。
 - AI 機能は、下記の内容を選択したサービスに送信します。
 
-Deban には利用状況の解析、クラッシュ報告、自動の更新確認はありません。
+Deban Meeting には利用状況の解析、クラッシュ報告、自動の更新確認はありません。
 
 **AI 機能で送信する内容**（必要に応じて）：
 
@@ -155,4 +157,4 @@ Deban には利用状況の解析、クラッシュ報告、自動の更新確�
 
 ## ライセンス
 
-Deban は [MIT License](LICENSE) の下で提供されます。
+Deban Meeting は [MIT License](LICENSE) の下で提供されます。
