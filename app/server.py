@@ -16,7 +16,7 @@ from fastapi.responses import HTMLResponse, StreamingResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, SecretStr
 
-from . import APP_NAME, APP_VERSION, config, consent, db, erased_files, meetings, trash, localization
+from . import answers, APP_NAME, APP_VERSION, config, consent, db, erased_files, meetings, trash, localization
 from .context import files as ctx_files, glossary, profile, textstore
 from .events import bus
 from .llm import LLMUnavailable
@@ -472,7 +472,7 @@ def utterance_split(uid: int, s: SplitIn):
             if pipeline.llm.available and config.get("out_lang") != (u["lang"] or ""):
                 data = pipeline.llm.chat_json(
                     localization.localized_prompt("translation", TRANSLATE_SYS_TMPL, out=tr_name()), f"Current utterance: {text}", max_tokens=600, role="translation")
-                return str((data or {}).get("out", "")).strip()
+                return answers.text(answers.mapping(data, "translation"), "out").strip()
         except Exception:
             pass
         return ""
