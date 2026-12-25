@@ -167,6 +167,7 @@ At start-up Deban Meeting may also finish the summary of a meeting that was not 
 ## Known limitations
 
 - Transcription covers Japanese, Chinese and English only, and runs on the CPU.
+- Speech recognition is given only the first 200 characters of your name forms and personal glossary (names first, then terms in the order listed), roughly 20 to 30 short words. AI features receive at most the first 40 to 45 glossary terms. Put the most important ones at the top.
 - Transcripts, speaker labels, translations and AI suggestions can be wrong. Check them before relying on them.
 - Existing audio or video files cannot be imported. Import accepts `.deban` archives only.
 - AI features need your own account and API key; the provider may charge for use.
