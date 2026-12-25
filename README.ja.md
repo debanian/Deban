@@ -24,7 +24,7 @@ Deban はデスクトップアプリまたはブラウザで動作し、会議�
 
 ### macOS デスクトップ版
 
-[Deban をダウンロード（Apple Silicon、macOS 15 以降）](https://github.com/debanian/Deban/releases/latest)。DMG を開き、Deban を「アプリケーション」にドラッグします。ローカルバックエンドは同梱され、ターミナルや Python、Node.js のインストールは不要です。画面とシステム音声の収録を許可してください。初回起動時に音声モデルがダウンロードされます。 ウィンドウを閉じても Deban は起動したままです。Dock のアイコンをクリックすると再表示でき、Command–Q で終了できます。
+[Deban をダウンロード（Apple Silicon、macOS 15 以降）](https://github.com/debanian/Deban/releases/latest)。DMG を開き、Deban を「アプリケーション」にドラッグします。ローカルバックエンドは同梱され、ターミナルや Python、Node.js のインストールは不要です。macOS の案内が表示されたら、「画面収録とシステムオーディオ録音」で Deban を許可してください。初回起動時に音声モデルがダウンロードされます。 ウィンドウを閉じても Deban は起動したままです。Dock のアイコンをクリックすると再表示でき、Command–Q で終了できます。
 
 ### Windows デスクトップ版
 
