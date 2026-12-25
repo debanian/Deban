@@ -30,7 +30,7 @@ final class Shell: NSObject, WKNavigationDelegate {
 }
 
 var asked: [String] = []
-var reports: [String] = []
+var reports: [[String]] = []
 var cancel = false
 
 let application = NSApplication.shared
@@ -43,7 +43,7 @@ Task { @MainActor in
         answer(cancel ? nil : folder.appendingPathComponent(name))
     }
     shell.files.chooseFiles = { _, _, _, answer in answer([input]) }
-    shell.files.report = { message, _ in reports.append(message) }
+    shell.files.report = { title, detail, _ in reports.append([title, detail]) }
     let configuration = WKWebViewConfiguration()
     configuration.websiteDataStore = .nonPersistent()
     let webView = WKWebView(frame: NSRect(x: 0, y: 0, width: 800, height: 600), configuration: configuration)
@@ -98,6 +98,22 @@ Task { @MainActor in
     await click("missing")  // the server has no such file
     await wait("the missing file") { reports.count == 2 }
 
+    let inside = folder.appendingPathComponent("予算/keep.txt")  // a folder where the file would go
+    try? FileManager.default.createDirectory(at: inside.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try? "keep me".write(to: inside, atomically: true, encoding: .utf8)
+    await click("folder")
+    await wait("the folder in the way") { reports.count == 3 }
+    result["folder"] = (try? String(contentsOf: inside, encoding: .utf8)) ?? "(folder gone)"
+
+    // The same failure in each interface language, as the interface stores its choice.
+    for language in ["en", "ja", "zh", "zh-Hant"] {
+        _ = await js("localStorage.setItem('mc_ui', '\(language)')")
+        let count = reports.count
+        await click("missing")
+        await wait("the message in \(language)") { reports.count > count }
+    }
+    result["tags"] = ["ja-JP", "zh-Hans-CN", "zh-TW", "zh-Hant-HK", "en-US", "fr-FR"].map(FilePanels.language)
+
     await click("chooser")
     var chosen = ""
     for _ in 0..<200 where chosen.isEmpty {
@@ -107,7 +123,7 @@ Task { @MainActor in
     result["chosen"] = chosen
 
     result["asked"] = asked
-    result["reports"] = reports.count
+    result["reports"] = reports
     result["shown in a frame"] = await js("return document.getElementById('frame').contentDocument.body.innerText") as? String ?? ""
     result["still on the page"] = await js("return !!document.getElementById('marked')") as? Bool ?? false
     result["files"] = ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).sorted()

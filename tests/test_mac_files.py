@@ -24,6 +24,7 @@ PAGE = """<!doctype html><meta charset="utf-8">
 <a id="changed" href="/notes-changed" download>changed</a>
 <a id="broken" href="/broken" download>broken</a>
 <a id="missing" href="/missing" download>missing</a>
+<a id="folder" href="/folder" download>folder</a>
 <iframe id="frame" src="/inline"></iframe>
 <input id="chooser" type="file" onchange="this.files[0].text().then((t) => { window.chosen = this.files[0].name + ': ' + t })">
 """
@@ -39,8 +40,10 @@ ROUTES = {
     "/notes-changed": (200, "text/markdown; charset=utf-8", b"second\n", attachment(NOTES)),
     "/zip": (200, "application/zip", b"archive", attachment("all.deban")),
     "/subtitles": (200, "text/plain; charset=utf-8", b"subtitles", attachment("plain.srt")),
-    "/broken": (200, "application/zip", b"half", attachment(NOTES)),
+    # The type has to fit the name, or WebKit suggests another and the older file is not at stake.
+    "/broken": (200, "text/markdown; charset=utf-8", b"half", attachment(NOTES)),
     "/missing": (404, "text/plain", b"not found", {}),
+    "/folder": (200, "text/plain; charset=utf-8", b"a file", attachment("予算")),
     "/inline": (200, "text/html; charset=utf-8", b"<body>shown, not saved</body>", {"Content-Disposition": "inline"}),
 }
 
@@ -87,9 +90,20 @@ class MacFileTests(unittest.TestCase):
         self.assertEqual(out["replaced"], "second\n")
         self.assertEqual(out["after cancel"], "second\n")
         self.assertEqual(out["after a broken download"], "second\n")  # the older file survives
-        self.assertEqual(out["asked"][:4], [NOTES, "all.deban", "plain.srt", NOTES])
-        self.assertEqual(out["reports"], 2)  # the broken download and the missing file
-        self.assertEqual(out["files"], sorted(["all.deban", "plain.srt", NOTES]))
+        # The last two are the cancelled download and the broken one, both over the same file.
+        self.assertEqual(out["asked"][:6], [NOTES, "all.deban", "plain.srt", NOTES, NOTES, NOTES])
+        self.assertEqual(out["folder"], "keep me")  # a folder is never replaced by a file
+        self.assertEqual(out["files"], sorted(["all.deban", "plain.srt", "予算", NOTES]))
+        broken, missing, folder, *translated = out["reports"]
+        self.assertEqual(broken[1], f"{NOTES}\n{missing[1]}")  # both could not be fetched; no name for an error page
+        self.assertNotEqual(folder[1].split("\n")[-1], missing[1])
+        self.assertTrue(folder[1].startswith("予算\n"))
+        self.assertEqual([title for title, _ in translated],
+                         ["The file was not saved", "ファイルは保存されませんでした", "文件没有保存", "檔案沒有儲存"])
+        for _, detail in translated:
+            self.assertNotIn("404", detail)
+        self.assertEqual(len({detail for _, detail in translated}), 4)
+        self.assertEqual(out["tags"], ["ja", "zh", "zh-Hant", "zh-Hant", "en", "en"])
         self.assertEqual(out["chosen"], "upload.txt: to upload")
         self.assertEqual(out["shown in a frame"], "shown, not saved")
         self.assertTrue(out["still on the page"])

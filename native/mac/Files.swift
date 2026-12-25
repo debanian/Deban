@@ -13,7 +13,16 @@ final class FilePanels: NSObject, WKUIDelegate, WKDownloadDelegate {
     // What is put to the user. The check in tests/mac answers these itself.
     var chooseDestination: Destination = FilePanels.savePanel
     var chooseFiles: Selection = FilePanels.openPanel
-    var report: (_ message: String, _ window: NSWindow?) -> Void = FilePanels.alert
+    var report: (_ title: String, _ detail: String, _ window: NSWindow?) -> Void = FilePanels.alert
+
+    // What can go wrong, said in the interface's language: a title, then one line each.
+    private enum Failure: Int { case fetch = 1, folder, write }
+    private static let wording = [
+        "en": ["The file was not saved", "This file could not be fetched. Please try again.", "A folder with this name is already there. Choose another name.", "It could not be written there. Check the free space, or choose another place."],
+        "ja": ["ファイルは保存されませんでした", "このファイルを取得できませんでした。もう一度お試しください。", "同じ名前のフォルダがあります。別の名前で保存してください。", "その場所に書き込めませんでした。空き容量を確認するか、別の場所を選んでください。"],
+        "zh": ["文件没有保存", "没能取到这个文件，请再试一次。", "那里已经有一个同名的文件夹，请换一个名字。", "没能写到那个位置。请检查剩余空间，或换一个位置。"],
+        "zh-Hant": ["檔案沒有儲存", "沒能取得這個檔案，請再試一次。", "那裡已經有同名的資料夾，請換一個名稱。", "沒能寫到那個位置。請檢查剩餘空間，或換一個位置。"],
+    ]
 
     private var unfinished: [ObjectIdentifier: (partial: URL, chosen: URL)] = [:]
 
@@ -34,13 +43,12 @@ final class FilePanels: NSObject, WKUIDelegate, WKDownloadDelegate {
 
     func download(_ download: WKDownload, decideDestinationUsing response: URLResponse,
                   suggestedFilename: String, completionHandler: @escaping (URL?) -> Void) {
-        let window = download.webView?.window
         if let status = (response as? HTTPURLResponse)?.statusCode, !(200..<300).contains(status) {
             completionHandler(nil)
-            report("\(suggestedFilename): HTTP \(status)", window)
+            fail(.fetch, "", download.webView)  // the name made up for an error page means nothing
             return
         }
-        chooseDestination(suggestedFilename, window) { chosen in
+        chooseDestination(suggestedFilename, download.webView?.window) { chosen in
             guard let chosen else { completionHandler(nil); return }
             do {
                 // WebKit does not write over a file, and a file being replaced, such as an
@@ -52,21 +60,25 @@ final class FilePanels: NSObject, WKUIDelegate, WKDownloadDelegate {
                 completionHandler(partial)
             } catch {
                 completionHandler(nil)
-                self.report(error.localizedDescription, window)
+                self.fail(.write, chosen.lastPathComponent, download.webView)
             }
         }
     }
 
     func downloadDidFinish(_ download: WKDownload) {
         guard let file = unfinished.removeValue(forKey: ObjectIdentifier(download)) else { return }
+        var folder: ObjCBool = false
+        let exists = FileManager.default.fileExists(atPath: file.chosen.path, isDirectory: &folder)
         do {
-            if FileManager.default.fileExists(atPath: file.chosen.path) {
+            if folder.boolValue {  // replacing it would delete everything in it
+                fail(.folder, file.chosen.lastPathComponent, download.webView)
+            } else if exists {
                 _ = try FileManager.default.replaceItemAt(file.chosen, withItemAt: file.partial)
             } else {
                 try FileManager.default.moveItem(at: file.partial, to: file.chosen)
             }
         } catch {
-            report(error.localizedDescription, download.webView?.window)
+            fail(.write, file.chosen.lastPathComponent, download.webView)
         }
         discard(file.partial)
     }
@@ -75,7 +87,24 @@ final class FilePanels: NSObject, WKUIDelegate, WKDownloadDelegate {
         // Not listed: the user cancelled, or the reason has been given already.
         guard let file = unfinished.removeValue(forKey: ObjectIdentifier(download)) else { return }
         discard(file.partial)
-        report(error.localizedDescription, download.webView?.window)
+        fail(.fetch, file.chosen.lastPathComponent, download.webView)
+    }
+
+    /// The language the interface shows, chosen as ui/src/i18n.js chooses it.
+    static func language(_ tag: String) -> String {
+        let tag = tag.lowercased()
+        if tag.hasPrefix("ja") { return "ja" }
+        if tag.hasPrefix("zh") { return ["hant", "tw", "hk", "mo"].contains(where: tag.contains) ? "zh-Hant" : "zh" }
+        return "en"
+    }
+
+    private func fail(_ failure: Failure, _ name: String, _ webView: WKWebView?) {
+        let choice = "localStorage.getItem('mc_ui') || navigator.languages.find((t) => /^(ja|zh|en)/i.test(t)) || 'en'"
+        let tell = { (tag: Any?) in
+            let words = Self.wording[Self.language(tag as? String ?? "en")]!
+            self.report(words[0], (name.isEmpty ? "" : "\(name)\n") + words[failure.rawValue], webView?.window)
+        }
+        if let webView { webView.evaluateJavaScript(choice) { value, _ in tell(value) } } else { tell(nil) }
     }
 
     private func discard(_ partial: URL) {
@@ -102,10 +131,10 @@ final class FilePanels: NSObject, WKUIDelegate, WKDownloadDelegate {
         if let window { panel.beginSheetModal(for: window, completionHandler: done) } else { done(panel.runModal()) }
     }
 
-    static func alert(_ message: String, _ window: NSWindow?) {
+    static func alert(_ title: String, _ detail: String, _ window: NSWindow?) {
         let alert = NSAlert()
-        alert.messageText = "The file could not be saved."
-        alert.informativeText = message
+        alert.messageText = title
+        alert.informativeText = detail
         if let window { alert.beginSheetModal(for: window) } else { alert.runModal() }
     }
 }
