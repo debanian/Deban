@@ -126,7 +126,7 @@ meTag: '本人', micOn: '麦克风采集中', micOff: '麦克风未开启（设�
     startMeeting: '会議を開始', pause: '⏸ 一時停止', resume: '▶ 再開', end: '■ 終了',
     endConfirm: '会議を終了して保存しますか？',
     ctxLbl: '前後の発言', replyLbl: '回答案',
-    translateDefault: '翻訳', translateDefaultHint: 'リアルタイム字幕のみ対象：OFF にすると字幕を翻訳しません。トピック要約・会議まとめ・通知・会議タイトルは常に元言語です。', stancePending: 'この態度の回答を生成中…', guideLbl: '回答の方針', exampleLbl: '例', stanceLbl: '態度', stancePos: '前向き', stanceNeu: '中立', stanceNeg: '消極的', copyExample: '例文をコピー', ctxLimit: '1 回の会議に添付できる資料は 5 件まで',
+    translateDefault: '翻訳', translateDefaultHint: 'リアルタイム字幕のみ対象：OFF にすると字幕を翻訳しません。トピック要約・会議まとめ・通知・会議タイトルは常に元言語です。', stancePending: 'この態度の回答を生成中…', guideLbl: '回答の方針', exampleLbl: '例', stanceLbl: '態度', stancePos: '前向き', stanceNeu: '中立', stanceNeg: 'お断り', copyExample: '例文をコピー', ctxLimit: '1 回の会議に添付できる資料は 5 件まで',
     yourTurn: 'あなたの番です', consider: '関係あるかも',
     copy: 'コピー', copied: 'コピー済 ✓', polite: '丁寧に',
     direct: '率直に', regenerate: '再生成', dismiss: 'OK',
