@@ -297,7 +297,7 @@ class Pipeline:
                 "SELECT MAX(ts) t FROM utterances WHERE meeting_id=?", (m["id"],))
             ended = (last and last["t"]) or m["started_at"]
             n = db.query_one("SELECT COUNT(*) c FROM utterances WHERE meeting_id=?", (m["id"],))["c"]
-            if n == 0:
+            if n == 0 and not db.query_one("SELECT 1 x FROM audio_segments WHERE meeting_id=?", (m["id"],)):
                 links = db.query("SELECT context_id FROM meeting_contexts WHERE meeting_id=?", (m["id"],))
                 db.execute("DELETE FROM meetings WHERE id=?", (m["id"],))
                 erase.forget_meeting(m["id"], {"meeting_contexts": links}, speakers=self.speakers)
@@ -626,15 +626,8 @@ class Pipeline:
         self.llm.set_meeting_ctx(mid)
         warning = None  # why it ended on its own, said instead of "saved"
         try:
-            transcription_done.wait()
-            if not ctx["by_user"]:
-                heard = db.query_one("SELECT 1 x FROM utterances WHERE meeting_id=? LIMIT 1", (mid,))
-                warning = ctx["cut_off"] if heard or ctx["cut_off"] == "stalled" else "no_speech"
-            if self.llm.available and buf:
-                try:
-                    self._summarize(mid, buf, brief=ctx["brief"], last_topic=ctx["last_topic"])
-                except Exception:
-                    log.exception("final segment summarize failed")
+            # The recording first: it is held only in memory, and what follows can
+            # take minutes, fail, or be cut short by quitting.
             m0 = db.query_one("SELECT audio_path FROM meetings WHERE id=?", (mid,)) or {}
             n_seg = db.query_one("SELECT COUNT(*) c FROM audio_segments WHERE meeting_id=?", (mid,))["c"]
             if m0.get("audio_path") and n_seg == 0:
@@ -650,6 +643,16 @@ class Pipeline:
                                              "start_off": start_off, "duration": dur})
                 if not audio_path:
                     audio_path = path
+                    db.execute("UPDATE meetings SET audio_path=? WHERE id=?", (path, mid))
+            transcription_done.wait()
+            if not ctx["by_user"]:
+                heard = db.query_one("SELECT 1 x FROM utterances WHERE meeting_id=? LIMIT 1", (mid,))
+                warning = ctx["cut_off"] if heard or ctx["cut_off"] == "stalled" else "no_speech"
+            if self.llm.available and buf:
+                try:
+                    self._summarize(mid, buf, brief=ctx["brief"], last_topic=ctx["last_topic"])
+                except Exception:
+                    log.exception("final segment summarize failed")
             cur = db.query_one("SELECT title FROM meetings WHERE id=?", (mid,))
             old_title = (cur or {}).get("title") or ""
             auto = (not old_title) or "未正常结束" in old_title or "正常終了せず" in old_title \
