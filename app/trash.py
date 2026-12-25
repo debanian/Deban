@@ -3,7 +3,7 @@ import json
 import logging
 import time
 
-from . import db, erase, erased_files
+from . import db, erase, erased_files, upgrade_backup
 
 log = logging.getLogger("trash")
 
@@ -80,6 +80,13 @@ def list_items():
                     "label": r["label"], "deleted_at": r["deleted_at"],
                     "days_left": round(left, 1)})
     return out
+
+
+def in_earlier_copy(kind=None, trash_id=None):
+    """Whether the copy made before upgrading still has what is about to be erased."""
+    rows = db.query("SELECT id, kind, ref_id FROM trash")
+    return upgrade_backup.holds([(r["kind"], r["ref_id"]) for r in rows
+                                 if trash_id in (None, r["id"]) and kind in (None, r["kind"])])
 
 
 def restore(trash_id: int, store=None):

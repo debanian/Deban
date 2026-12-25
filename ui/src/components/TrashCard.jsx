@@ -39,14 +39,26 @@ export default function TrashCard() {
     const r = await post(`/trash/${it.id}/restore`)
     if (r && r.ok) reload()
   }
+  // Erasing leaves the copy made before upgrading as it is, so say when it has this.
+  const confirmErase = async (query, kind, { message, ...options }) => {
+    const held = (await api(`/trash/in-earlier-copy?${query}`))?.held
+    const answer = await modal.confirm({
+      ...options, danger: true,
+      message: held ? `${message} ${T(kind === 'meeting' ? 'earlierCopyHasMeeting' : 'earlierCopyHasItem')}` : message,
+      extraText: held ? T('earlierCopyGo') : undefined,
+    })
+    if (answer !== 'extra') return answer
+    document.querySelector('[data-setting="backups"]')?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    return false
+  }
   const purgeAll = async () => {
     const n = items.filter((it) => it.kind === tab).length
     if (!n) return
-    if (!await modal.confirm({ title: T('trashPurgeAll'), message: `${T('trashPurgeAllConfirm', n)} ${T('purgeKeeps')}`, danger: true, okText: T('trashPurgeAll') })) return
+    if (!await confirmErase(`kind=${tab}`, tab, { title: T('trashPurgeAll'), message: `${T('trashPurgeAllConfirm', n)} ${T('purgeKeeps')}`, okText: T('trashPurgeAll') })) return
     await erased(await del(`/trash?kind=${tab}`))
   }
   const purge = async (it) => {
-    if (!await modal.confirm({ title: T('trashPurge'), message: `${T('trashPurgeConfirm', it.label)} ${T('purgeKeeps')}`, danger: true })) return
+    if (!await confirmErase(`tid=${it.id}`, it.kind, { title: T('trashPurge'), message: `${T('trashPurgeConfirm', it.label)} ${T('purgeKeeps')}` })) return
     await erased(await del(`/trash/${it.id}`))
   }
 
