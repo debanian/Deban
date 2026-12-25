@@ -68,7 +68,7 @@ const app = spawn(join(installed, exe), [], { env, stdio: 'ignore' })
 const answer = (title, keys) => new Promise((done, failed) => {
   const child = spawn('powershell', ['-NoProfile', '-File', join(import.meta.dirname, 'answer_dialog.ps1'), title, keys],
     { stdio: 'inherit' })
-  child.on('exit', (code) => code === 0 ? done() : failed(new Error(`no dialog titled “${title}”`)))
+  child.on('exit', (code) => code === 0 ? done() : failed(new Error(`the dialog titled “${title}” was not answered`)))
 })
 
 try {
