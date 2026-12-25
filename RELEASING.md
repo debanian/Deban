@@ -43,7 +43,7 @@ Upload all eight files in `dist/release-assets/` to the GitHub release.
 
 ## 4. Confirm the published downloads
 
-The fixed addresses are what the README and the website link to:
+The fixed addresses are what the READMEs link to:
 
 - <https://github.com/debanian/Deban/releases/latest/download/Deban-macos-arm64.dmg>
 - <https://github.com/debanian/Deban/releases/latest/download/Deban-windows-x64-setup.exe>
@@ -59,7 +59,7 @@ done
 shasum -a 256 -c ./*.sha256
 ```
 
-Both must report `OK`. `latest` skips drafts and pre-releases, so publish the release as the latest one. Releases up to 1.0.2 have only the versioned names: switch the README links to the fixed addresses after the first release that has them passes this check. The website switches by itself in step 5.
+Both must report `OK`. `latest` skips drafts and pre-releases, so publish the release as the latest one. Releases up to 1.0.2 have only the versioned names: switch the README links to the fixed addresses after the first release that has them passes this check. The website links the versioned names instead (step 5).
 
 ## 5. Update the website
 
@@ -74,7 +74,9 @@ node scripts/release.mjs
 git diff config/release.json
 ```
 
-Check the diff: `version` is the new one, both `url`s are `releases/latest/download/` followed by the fixed name, and `bytes` are the sizes of the files on the release. A `url` with a version number in it means a fixed-name file is missing from the release: go back to step 3.
+Check the diff: `version` is the new one, both `url`s are `releases/download/v$V/` followed by the versioned name, and `bytes` are the sizes of the files on the release. If the script stops because a file is missing, go back to step 3.
+
+The website links the versioned names on purpose, and the READMEs the fixed ones: GitHub counts downloads per file name, so the two are counted apart. Do not change one to match the other.
 
 Then:
 
