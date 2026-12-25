@@ -533,7 +533,7 @@ class Pipeline:
                 self._native_record_anchor = time.monotonic()
         self._pub_state()
 
-    def end_meeting(self, expected_mid=None):
+    def end_meeting(self, expected_mid=None, by_user=False):
         with self.lock:
             if self.state == "idle" or not self.meeting_id:
                 return None
@@ -550,7 +550,7 @@ class Pipeline:
             buf, self.topic_buffer = self.topic_buffer, []
             ctx = {"live_since": self.live_since, "started": self.meeting_started,
                    "brief": self.cur_brief, "last_topic": self.last_topic,
-                   "roster": set(self.roster), "cap": self.cur_max_spk}
+                   "roster": set(self.roster), "cap": self.cur_max_spk, "by_user": by_user}
             self.ended_ctx[mid] = ctx
             self.archiving_ids.add(mid)
             self._pause_started = None
@@ -570,8 +570,11 @@ class Pipeline:
 
     def _archive(self, mid, buf, snap, ctx, transcription_done):
         self.llm.set_meeting_ctx(mid)
+        no_speech = False  # ended on its own without a word: not to be reported as a success
         try:
             transcription_done.wait()
+            no_speech = not ctx["by_user"] and not db.query_one(
+                "SELECT 1 x FROM utterances WHERE meeting_id=? LIMIT 1", (mid,))
             if self.llm.available and buf:
                 try:
                     self._summarize(mid, buf, brief=ctx["brief"], last_topic=ctx["last_topic"])
@@ -631,13 +634,15 @@ class Pipeline:
                 idle_now = self.state == "idle"
             if idle_now:
                 self.speakers.purge_unnamed()
-            bus.publish({"type": "meeting_done", "meeting_id": mid, "title": title}, store=False)
+            bus.publish({"type": "meeting_done", "meeting_id": mid, "title": title,
+                         "no_speech": no_speech}, store=False)
             log.info("meeting %s archived", mid)
         except Exception:
             log.exception("archive failed for meeting %s", mid)
             db.execute("""UPDATE meetings SET status='done', ended_at=COALESCE(ended_at, ?)
                           WHERE id=? AND status='live'""", (db.now(), mid))
-            bus.publish({"type": "meeting_done", "meeting_id": mid, "title": ""}, store=False)
+            bus.publish({"type": "meeting_done", "meeting_id": mid, "title": "",
+                         "no_speech": no_speech}, store=False)
         finally:
             self.llm.set_meeting_ctx(None)
             self.archiving_ids.discard(mid)

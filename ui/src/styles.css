@@ -1175,6 +1175,7 @@ select:disabled { opacity: .5; cursor: not-allowed; }
 .alert-dot.ask { background: #739681; }
 
 .live-notice { padding: 6px 14px; font-size: 12.5px; color: var(--muted, #8a8f98); background: color-mix(in srgb, var(--panel, #f4f5f7) 70%, transparent); border-bottom: 1px solid var(--border, #e5e7eb); text-align: center; }
+.live-notice.warn { color: var(--text, inherit); background: var(--amber-soft); border-bottom-color: var(--amber); }
 
 .settings-dialog-title { display: flex; align-items: center; justify-content: space-between; }
 .modal .drawer-x { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; margin: -4px -6px -4px 0; border: none; background: none; border-radius: 50%; color: var(--dim); cursor: pointer; line-height: 0; box-shadow: none; }
