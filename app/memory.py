@@ -3,7 +3,7 @@ import logging
 import re
 import time
 
-from . import config, db, localization
+from . import answers, config, db, localization
 from .logging_setup import describe
 
 log = logging.getLogger("memory")
@@ -68,9 +68,11 @@ def extract_from_meeting(mid, llm, src_name, todos=None, self_names=()):
             log.warning("fact extraction failed: %s", describe(e))
             data = {}
         valid = {u for u, _ in mine}
-        for f in (data.get("facts") or [])[:12]:
-            text = str(f.get("text", "")).strip()
-            kind = str(f.get("kind", "commit")).strip()
+        data = answers.mapping(data, "facts answer")
+        for f in answers.listed(data, "facts")[:12]:
+            f = answers.mapping(f, "facts[]")
+            text = answers.text(f, "text").strip()
+            kind = answers.text(f, "kind").strip() or "commit"
             if not text or kind not in ("commit", "own"):
                 continue
             try:
@@ -79,7 +81,7 @@ def extract_from_meeting(mid, llm, src_name, todos=None, self_names=()):
                 uid = 0
             if uid not in valid:
                 continue
-            due = str(f.get("due", "") or "").strip()
+            due = answers.text(f, "due").strip()
             src_text = next((t for u, t in mine if u == uid), "")
             if not _due_to_ts(due):
                 due = _local_due(src_text + " " + text, started) or ""

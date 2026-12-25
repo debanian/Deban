@@ -9,7 +9,7 @@ import time
 
 import numpy as np
 
-from . import config, consent, db, erase, erased_files, explain, localization, meetings, native_text
+from . import answers, config, consent, db, erase, erased_files, explain, localization, meetings, native_text
 from .asr import ASR, GREETING_RE as _GREETING_RE, STOCK_RE as _STOCK_RE
 from .audio.base import SAMPLE_RATE
 from .context import glossary
@@ -98,12 +98,12 @@ REFINE_TOPICS_SYS_TMPL = (
     "Do not include removed IDs. Preserve cited utterance numbers where possible.")
 
 
-def _norm_points(raw, valid_uids):
+def _norm_points(data, valid_uids):
     out = []
-    for p in raw or []:
+    for p in answers.listed(data, "points"):
         if isinstance(p, dict):
-            text = str(p.get("text", "")).strip()
-            src = str(p.get("src") or "").strip()
+            text = answers.text(p, "text").strip()
+            src = answers.text(p, "src").strip()
             try:
                 uid = int(str(p.get("uid") or "0").lstrip("#") or 0)
             except Exception:
@@ -112,9 +112,10 @@ def _norm_points(raw, valid_uids):
             if src and src != text:
                 item["src"] = src
             out.append(item)
+        elif isinstance(p, str):
+            out.append({"text": p.strip(), "uid": None})
         else:
-            text = str(p).strip()
-            out.append({"text": text, "uid": None})
+            answers.left_out("points[]", p)
     return [p for p in out if p["text"]]
 
 
@@ -967,11 +968,13 @@ class Pipeline:
                 '{"terms": [...], "rules": [{"desc": "...", "keywords": ["..."]}]}. '
                 "Use empty arrays when no items are found.",
                 "\n---\n".join(parts)[:6000], max_tokens=1200, role="classifier")
-            terms = [str(t).strip() for t in (data or {}).get("terms", []) if str(t).strip()][:30]
+            data = answers.mapping(data, "terms answer")
+            terms = answers.strings(data, "terms")[:30]
             rules = []
-            for r in (data or {}).get("rules", []):
-                desc = str(r.get("desc", "")).strip()
-                kws = [str(k).strip() for k in r.get("keywords", []) if usable_kw(str(k))][:10]
+            for r in answers.listed(data, "rules"):
+                r = answers.mapping(r, "rules[]")
+                desc = answers.text(r, "desc").strip()
+                kws = [k for k in answers.strings(r, "keywords") if usable_kw(k)][:10]
                 if desc and kws:
                     rules.append({"desc": desc, "keywords": kws})
         except Exception:
@@ -998,7 +1001,7 @@ class Pipeline:
             f"{r['title']}: {_pts_line(json.loads(r['points'] or '[]'), with_uid=True)}" for r in rows)
         data = self.llm.chat_json(localization.localized_prompt("refine", REFINE_TOPICS_SYS_TMPL, out=out_name(), src=self.src_lang_name(self.meeting_id)),
                                   lines, max_tokens=2500, role="summary")
-        groups = (data or {}).get("topics") or []
+        groups = answers.listed(answers.mapping(data, "refined topics"), "topics")
         by_id = {r["id"]: r for r in rows}
         valid_uids = {r["id"] for r in db.query(
             "SELECT id FROM utterances WHERE meeting_id=?", (mid,))}
@@ -1007,8 +1010,8 @@ class Pipeline:
             try:
                 ids = [int(i) for i in (g.get("ids") or [])]
                 ids_ok = [int(i) for i in ids if int(i) in by_id]
-                title = _clean_title(g.get("title", ""), fallback=(by_id[ids_ok[0]]["title"] if ids_ok else ""))
-                points = _norm_points(g.get("points"), valid_uids)
+                title = _clean_title(answers.text(g, "title"), fallback=(by_id[ids_ok[0]]["title"] if ids_ok else ""))
+                points = _norm_points(g, valid_uids)
             except Exception:
                 return
             if not ids or not title or not points:
@@ -1016,7 +1019,7 @@ class Pipeline:
             if any(i not in by_id or i in seen for i in ids):
                 return
             seen.update(ids)
-            clean.append((ids, title, points, str(g.get("title_src") or "").strip()))
+            clean.append((ids, title, points, answers.text(g, "title_src").strip()))
         if not clean or len(seen) < max(1, len(rows) // 3):
             return
         if len(rows) >= 4:
@@ -1069,16 +1072,16 @@ class Pipeline:
         except Exception:
             log.exception("final summary failed")
             return [], [], []
+        data = answers.mapping(data, "summary answer")
         if not data:
             return [], [], []
         valid = {u["id"] for u in utts}
         names = self.reasoning._names()
-        def norm(items):
+        def norm(field):
             out = []
-            for it in (items or []):
-                if not isinstance(it, dict):
-                    continue
-                text = str(it.get("text", "")).strip()
+            for it in answers.listed(data, field):
+                it = answers.mapping(it, field + "[]")
+                text = answers.text(it, "text").strip()
                 if not text:
                     continue
                 try:
@@ -1086,17 +1089,17 @@ class Pipeline:
                 except Exception:
                     uid = None
                 item = {"text": text, "uid": uid if uid in valid else None}
-                src = str(it.get("src") or "").strip()
+                src = answers.text(it, "src").strip()
                 if src and src != text:
                     item["src"] = src
-                meaning = str(it.get("native") or "").strip()
+                meaning = answers.text(it, "native").strip()
                 if native and native_text.written_in(meaning, native, names):
                     item["native"] = meaning[:600]
-                if it.get("owner"):
-                    item["owner"] = str(it.get("owner"))[:30]
+                if owner := answers.text(it, "owner"):
+                    item["owner"] = owner[:30]
                 out.append(item)
             return [x for x in out if x["text"]]
-        return norm(data.get("summary")), norm(data.get("todos")), norm(data.get("decisions"))
+        return norm("summary"), norm("todos"), norm("decisions")
 
     def _translate_summary_later(self, mid):
         if explain.native_language() and self.llm.available:
@@ -1478,8 +1481,9 @@ class Pipeline:
                     data = self.llm.chat_json(
                         localization.localized_prompt("translation", TRANSLATE_SYS_TMPL, out=tr_name()),
                         f"{gl_part}{ctx}Current utterance: {entry['text']}", max_tokens=900, timeout=20.0, role="translation")
-                    zh = str((data or {}).get("out", "")).strip()
-                    fixed = str((data or {}).get("src", "")).strip()
+                    data = answers.mapping(data, "translation")
+                    zh = answers.text(data, "out").strip()
+                    fixed = answers.text(data, "src").strip()
                     if zh.strip() == entry["text"].strip():
                         zh = ""
                     if entry.get("spk") != SELF and fix_ok(entry["text"], fixed):
@@ -1598,14 +1602,15 @@ class Pipeline:
                 valid_uids |= {p["uid"] for p in prev_pts if isinstance(p, dict) and p.get("uid")}
                 prev += f"=== Previous topic ===\n{row['title']}: {_pts_line(prev_pts, with_uid=True)}\n\n"
         data = self.llm.chat_json(localization.localized_prompt("summary", SUMMARY_SYS_TMPL, out=out_name(), src=self.src_lang_name(mid)), prev + lines, max_tokens=2500, role="summary")
+        data = answers.mapping(data, "topic")
         if not data:
             return
-        title = _clean_title(data.get("title", ""))
-        title_src = str(data.get("title_src") or "").strip()
+        title = _clean_title(answers.text(data, "title"))
+        title_src = answers.text(data, "title_src").strip()
         if title_src == title:
             title_src = ""
-        points = _norm_points(data.get("points"), valid_uids)
-        merge = bool(data.get("merge_with_prev")) and last_topic
+        points = _norm_points(data, valid_uids)
+        merge = str(data.get("merge_with_prev")).lower() == "true" and last_topic
         if merge:
             tid = last_topic
             db.execute("UPDATE topics SET title=?, title_src=?, points=?, end_ts=? WHERE id=?",
@@ -1625,7 +1630,7 @@ class Pipeline:
             bus.publish({"type": "topic", "topic_id": tid, "merged": bool(merge),
                          "range": f"{s:%H:%M}~{e:%H:%M}", "title": title, "title_src": title_src, "points": points})
         by_uid = {x["uid"]: x for x in buf}
-        for nid in (data.get("noise") or [])[:5]:
+        for nid in answers.listed(data, "noise")[:5]:
             try:
                 nid = int(nid)
                 ent = by_uid.get(nid)
@@ -1643,10 +1648,11 @@ class Pipeline:
             except Exception:
                 continue
         applied = []
-        for f in (data.get("fixes") or []):
+        for f in answers.listed(data, "fixes"):
             try:
+                f = answers.mapping(f, "fixes[]")
                 uid = int(f.get("id"))
-                text = str(f.get("text", "")).strip()
+                text = answers.text(f, "text").strip()
                 ent = by_uid.get(uid)
                 if not ent or ent.get("spk") == SELF or not fix_ok(ent["text"], text):
                     continue
