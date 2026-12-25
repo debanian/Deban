@@ -182,6 +182,14 @@ for mode in ("ok", "garbage", "bad-values", "no-verdict"):
         logging.getLogger("pipeline").exception("summary failed")
     time.sleep(0.5)
 
+# A fault of the program's own, with what was said in its message.
+def broken(*args, **kwargs):
+    raise ValueError("SPOKENSECRET")
+evaluate, pipeline.reasoning.evaluate = pipeline.reasoning.evaluate, broken
+pipeline.engine_q.put((pipeline.meeting_id, uid, "SPOKENSECRET", 0, "name", time.time()))
+time.sleep(0.5)
+pipeline.reasoning.evaluate = evaluate
+
 # Messages Deban does not write.
 library = logging.getLogger("some.library")
 library.warning("could not parse LIBRARYSECRET")
@@ -225,7 +233,7 @@ print(json.dumps({"log": (config.DATA_DIR / "app.log").read_text(encoding="utf-8
                 line = next((x for x in text.splitlines() if secret in x), "")
                 self.assertNotIn(secret, text, f"{name}: {line}")
         log = out["log"]
-        for kept in ("utt #", "candidate lane=name", "engine failed (lane=name): ValueError", "KeyError",
+        for kept in ("utt #", "candidate lane=name", "engine failed (lane=name): ValueError", "LLMUnavailable(no_usable_answer)", "KeyError",
                      "uncaught exception in a background thread", "RuntimeError", "message withheld"):
             self.assertIn(kept, log)
 
