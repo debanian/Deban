@@ -13,7 +13,7 @@ import unittest
 import urllib.error
 import urllib.request
 
-from test_data_layer import PY, ROOT, run
+from test_data_layer import PY, ROOT, run, service_python
 
 PRELUDE = """
 import json, re
@@ -248,9 +248,10 @@ class StartTests(unittest.TestCase):
     def start(self, data, port, **env):
         out = open(data.parent / "output.txt", "w+", encoding="utf-8")
         self.addCleanup(out.close)
+        python, env = service_python({**os.environ, "MC_DATA_DIR": str(data), "MC_PORT": str(port), **env})
         process = subprocess.Popen(
-            [PY, "-c", START], cwd=ROOT, stdin=subprocess.PIPE, stdout=out, stderr=subprocess.STDOUT, text=True,
-            env={**os.environ, "MC_DATA_DIR": str(data), "MC_PORT": str(port), **env})
+            [python, "-c", START], cwd=ROOT, stdin=subprocess.PIPE, stdout=out, stderr=subprocess.STDOUT, text=True,
+            env=env)
         self.addCleanup(self.stop, process)
         return process, out
 

@@ -14,6 +14,7 @@ import unittest
 import urllib.request
 import wave
 
+from test_data_layer import service_python
 from test_erase import Case
 from test_recording_saved_first import ENDED
 
@@ -225,7 +226,8 @@ class ServiceTests(unittest.TestCase):
                "MC_OPEN_CODE_STDIN": "1"}
         env.pop("MC_DESKTOP_NATIVE_AUDIO", None)
         command = [str(ROOT / "main.py")] if as_shipped else ["-c", SERVICE, str(ROOT)]
-        process = subprocess.Popen([sys.executable, *command], env=env, cwd=ROOT,
+        python, env = service_python(env)
+        process = subprocess.Popen([python, *command], env=env, cwd=ROOT,
                                    stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         self.addCleanup(lambda: (process.kill(), process.wait(), process.stdin and process.stdin.close()))
         # What a desktop shell sends first, down the pipe it then keeps open.
@@ -282,6 +284,13 @@ class ServiceTests(unittest.TestCase):
     def assert_recording(self, mid):
         with wave.open(str(self.data / "audio" / f"meeting-{mid}.wav")) as recording:
             self.assertEqual(recording.getnframes(), 32000)
+
+    def test_the_process_the_test_ends_is_the_service_itself(self):
+        """As for the desktop app, or ending it would leave the service holding the data."""
+        python, env = service_python(dict(os.environ))
+        child = subprocess.Popen([python, "-c", "import os, fastapi; print(os.getpid())"],
+                                 env=env, stdout=subprocess.PIPE, text=True)
+        self.assertEqual(int(child.communicate(timeout=60)[0]), child.pid)
 
     def test_a_quit_line_saves_and_exits(self):
         process = self.start()
