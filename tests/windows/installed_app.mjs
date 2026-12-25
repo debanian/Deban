@@ -58,9 +58,13 @@ const exe = await until(() => readdirSync(installed).find((f) => f.endsWith('.ex
   Boolean, 'installed program not found')
 step(`the installer ran silently and put ${exe} under %LOCALAPPDATA%\\Deban`)
 
-const app = spawn(join(installed, exe), [], {
-  env: { ...env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-port=9333' }, stdio: 'ignore',
-})
+// The app sets its own browser arguments, so the port to drive its window is opened
+// with WebView2's policy for this program. An environment variable is ignored.
+for (const hive of ['HKLM', 'HKCU']) {
+  execFileSync('reg', ['add', `${hive}\\SOFTWARE\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments`,
+    '/v', exe, '/t', 'REG_SZ', '/d', '--remote-debugging-port=9333', '/f'])
+}
+const app = spawn(join(installed, exe), [], { env, stdio: 'ignore' })
 const answer = (title, keys) => new Promise((done, failed) => {
   const child = spawn('powershell', ['-NoProfile', '-File', join(import.meta.dirname, 'answer_dialog.ps1'), title, keys],
     { stdio: 'inherit' })
