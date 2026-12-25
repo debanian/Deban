@@ -24,11 +24,11 @@ Deban runs as a desktop app or in your browser and transcribes meeting audio on 
 
 ### macOS desktop app
 
-[Download Deban for Apple Silicon (macOS 15+)](https://github.com/debanian/Deban/releases/latest). Open the DMG and drag Deban to Applications. The app includes its local backend; no terminal, Python or Node.js installation is needed. When macOS asks, allow Deban under **Screen & System Audio Recording**. The first launch downloads speech models. Closing the window keeps Deban running. Click the Dock icon to reopen it, or press Command–Q to quit.
+[Download Deban for Apple Silicon (macOS 15+)](https://github.com/debanian/Deban/releases/latest). We have not yet tested on macOS 27. Open the DMG and drag Deban to Applications. The app includes its local backend; no terminal, Python or Node.js installation is needed. When macOS asks, allow Deban under **Screen & System Audio Recording**; allow the microphone too if you want your own speech included. The first launch downloads the speech model. Closing the window keeps Deban running. Click the Dock icon to reopen it, or press Command–Q to quit.
 
 ### Windows desktop app
 
-[Download Deban for Windows x64](https://github.com/debanian/Deban/releases/latest). Run the installer and launch Deban; the local backend is included. The installer is unsigned. If the Microsoft Edge WebView2 Runtime is missing, the installer downloads it from Microsoft. Allow microphone access when prompted; the first launch downloads speech models.
+[Download Deban for Windows x64](https://github.com/debanian/Deban/releases/latest). Run the installer and launch Deban; the local backend is included. The installer is unsigned. If the Microsoft Edge WebView2 Runtime is missing, the installer downloads it from Microsoft. Allow microphone access when prompted; the first launch downloads the speech model.
 
 ### Web app from source
 
@@ -45,11 +45,29 @@ Open the link printed in the terminal, which looks like `http://127.0.0.1:8765/o
 
 **Who can use it.** Each start makes a new access token, and the server refuses every request without it, so other programs and other accounts on your computer cannot read or change your meetings through it. The printed link gives one browser that access and works once; press Enter in the terminal for another. Without a terminal the link is written to `open-link.txt` in the data directory, readable only by you. After a restart, open the new link. There is no option to turn this off. It does not protect against a program that runs under your own account without a sandbox: such a program can read the data directory itself.
 
+## Uninstall
+
+Deleting the app does not delete your meetings. They are in the [data folder](#data-and-migration), together with recordings, documents, voiceprints, models, settings and your AI key. Export anything you want to keep before you delete that folder.
+
+**macOS**
+
+1. Quit Deban with Command–Q.
+2. Delete Deban from Applications.
+3. To delete your data, choose **Go → Go to Folder** in Finder, enter `~/.local/share/deban` and move that folder to the Trash. If there is also a `deban-oss` entry next to it, delete it too.
+4. macOS keeps small files for the app in `~/Library`: `Application Support/Deban-Desktop`, `WebKit/app.deban.desktop`, `Caches/app.deban.desktop`, `HTTPStorages/app.deban.desktop` and, if present, `Preferences/app.deban.desktop.plist`. Delete them if you want nothing left. Deban may stay listed under **Privacy & Security** in System Settings.
+
+**Windows** (these steps follow the code and have not been checked on a Windows PC)
+
+1. Right-click the Deban icon in the notification area and choose **Quit Deban**.
+2. Open **Settings → Apps → Installed apps**, find Deban and choose **Uninstall**. The **Delete the application data** box in the uninstaller does not delete your meetings.
+3. To delete your data, delete `%USERPROFILE%\.local\share\deban`.
+4. Logs and window data may remain in `%LOCALAPPDATA%\Deban` and `%LOCALAPPDATA%\ai.deban.desktop`. Delete both folders.
+
 ## Desktop builds
 
 Deban can also run in a standalone desktop window. On Apple Silicon Macs with macOS 15 or newer, install Xcode command-line tools, uv and Node.js 22, then run `./scripts/build-macos.sh`. The app is created at `dist/Deban.app`. The build uses the configured Developer ID certificate when available (`DEBAN_MAC_SIGN_ID` can select one), or ad-hoc signing otherwise. Ad-hoc builds may require permissions to be granted again after rebuilding.
 
-On 64-bit Windows, install uv, Node.js 22, Rust and Tauri CLI 2, then run `./scripts/build-windows.ps1` in PowerShell. The installer is created under `src-tauri/target/release/bundle/`. Desktop builds capture system audio, including audio from other applications, and can optionally include the microphone. Grant the requested system permissions when prompted. The first launch downloads the speech models. Windows builds are unsigned; macOS builds are not notarized.
+On 64-bit Windows, install uv, Node.js 22, Rust and Tauri CLI 2, then run `./scripts/build-windows.ps1` in PowerShell. The installer is created under `src-tauri/target/release/bundle/`. Desktop builds capture system audio, including audio from other applications, and can optionally include the microphone. Grant the requested system permissions when prompted. The first launch downloads the speech model. Windows builds are unsigned. A macOS build made this way is not notarized; release DMGs are signed and notarized as described below.
 
 Desktop packages contain compiled Python bytecode for Deban's backend instead of its `.py` source files. Third-party runtime files remain in the package. Building does not remove files from the source checkout. The desktop build workflow also uploads the macOS app and Windows installer as artifacts.
 
@@ -72,7 +90,9 @@ In the web app, capture uses browser tab sharing; desktop apps capture system au
 
 Open **Settings → AI connection** and choose OpenAI, Anthropic, Google Gemini, Grok, Kimi, DeepSeek, OpenRouter, OpenCode Zen or an OpenAI-compatible provider. Enter the model ID and API key, test the connection and save. For an OpenAI-compatible connection, enter the service's API base URL, such as `http://127.0.0.1:11434/v1` for a local service. Remote URLs use HTTPS.
 
-The key is stored in the local server's data directory. Testing or saving a connection sends a short fixed prompt. Each start with a saved connection checks it the same way: the request is sent with your key and contains no meeting content. At start-up Deban may also finish the summary of a meeting that was not closed properly and expand new expertise keywords.
+The key is saved as plain text in `ai-connection.json` in the data folder. On macOS only your account can read that file; on Windows it has the permissions of your user folder, so administrators of the computer can read it too. It is not kept in the Keychain or Windows Credential Manager, and `.deban` archives do not include it.
+
+Before anything is first sent to a provider outside your computer, Deban names it and says what is sent; until you have read this, nothing goes to it. Testing or saving a connection sends a short fixed prompt, and each start with a saved connection checks it the same way: the request is sent with your key and contains no meeting content. At start-up Deban may also finish the summary of a meeting that was not closed properly and expand new expertise keywords.
 
 AI features send the following to the selected provider, where relevant:
 
@@ -85,9 +105,23 @@ AI features send the following to the selected provider, where relevant:
 
 Recordings and the transcription process stay local. Recording, transcription and history work without an AI connection.
 
+## Network connections
+
+Deban itself makes these connections:
+
+| Connects to | When | To avoid it |
+| --- | --- | --- |
+| `huggingface.co`, which redirects large files to `us.aws.cdn.hf.co` (the download server may differ by region) | The first start downloads the speech model. The speaker model is downloaded only after you agree to speaker recognition. Files that are already there and intact are not downloaded again. | Needed once per model. After that, recording and transcription work offline. |
+| The AI provider you choose: `api.openai.com`, `api.anthropic.com`, `generativelanguage.googleapis.com`, `api.x.ai`, `api.moonshot.ai`, `api.moonshot.cn`, `api.deepseek.com`, `openrouter.ai`, `opencode.ai`, or the address you enter | Only with a saved or tested AI connection: when you test or save it, at each start, and for AI features | Don't set one up, or choose **Settings → AI connection → Clear connection** |
+| Microsoft (Windows only) | The installer downloads the WebView2 Runtime if the computer does not have it | Install the runtime beforehand |
+
+The links to the website and GitHub in Settings open only when you click them. Deban has no analytics, crash reporting or automatic update check. The WebView2 Runtime on Windows is a Microsoft component with its own update and privacy settings.
+
+**Proxies:** model downloads follow the system proxy and `HTTPS_PROXY`. AI requests do not: they connect directly and do not follow redirects. On a network that only allows traffic through a proxy, AI features will not work.
+
 ## Data and migration
 
-Data is stored under `~/.local/share/deban` by default, or under `$XDG_DATA_HOME/deban` when set. Set `MC_DATA_DIR` to use another directory. The backend log is named `app.log`; it records ids, counts and timings, not meeting content.
+Data is stored under `~/.local/share/deban` by default, or under `$XDG_DATA_HOME/deban` when set. On Windows the default is `C:\Users\<your name>\.local\share\deban`. On macOS the folder is hidden: in Finder, choose **Go → Go to Folder** and paste the path. **Settings → Data & backup** shows the path in use. Set `MC_DATA_DIR` to use another directory. The backend log is named `app.log`; it records ids, counts and timings, not meeting content.
 
 Deleted meetings, documents and people go to Recently deleted and stay there for 30 days unless you erase them sooner. Erasing a meeting or document there also removes what follow-up meetings carried over from it, excerpts quoted by alerts and the brief saved to the library. Wording that the AI repeated in other meetings' summaries and alerts, and names written into meeting records, remain, as does a saved brief that another meeting also uses. Deban also keeps automatic copies of its database in `backups/`: the 10 most recent, plus one made before every upgrade of the database format. Deleted text and voiceprints can remain in these copies. **Settings → Data & backup** shows how much space they take and can delete them all. Upgrade copies are not removed until you confirm a cleanup there; after that Deban keeps only the two newest. Archives you export are also kept in `exports/`.
 

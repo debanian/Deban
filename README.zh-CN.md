@@ -24,7 +24,7 @@ Deban 可作为桌面应用或在浏览器中运行，在电脑本地转写会�
 
 ### macOS 桌面版
 
-[下载 Deban（Apple Silicon，macOS 15 或更高版本）](https://github.com/debanian/Deban/releases/latest)。打开 DMG，将 Deban 拖入“应用程序”。应用已包含本地后端，无需终端，也不需要安装 Python 或 Node.js。按提示在“录屏与系统录音”中允许 Deban；首次启动会下载语音模型。 关闭窗口后 Deban 会继续运行。点击 Dock 图标可重新打开窗口，按 Command–Q 可退出。
+[下载 Deban（Apple Silicon，macOS 15 或更高版本）](https://github.com/debanian/Deban/releases/latest)。还没有在 macOS 27 上测试。打开 DMG，将 Deban 拖入“应用程序”。应用已包含本地后端，无需终端，也不需要安装 Python 或 Node.js。按提示在“录屏与系统录音”中允许 Deban；要把自己的发言也记下来的话，还需要允许麦克风；首次启动会下载语音模型。 关闭窗口后 Deban 会继续运行。点击 Dock 图标可重新打开窗口，按 Command–Q 可退出。
 
 ### Windows 桌面版
 
@@ -44,6 +44,24 @@ uv run --frozen python main.py
 打开终端里打印的链接（形如 `http://127.0.0.1:8765/open?code=…`）。首次启动会从 Hugging Face 下载本地语音模型，说话人模型在你开启说话人识别后才下载，模型共约需 600 MB，依赖和录音需要额外空间。服务只监听本机回环地址。
 
 **谁能使用。** 每次启动都会生成新的访问令牌，不带令牌的请求一律拒绝，所以这台电脑上的其他程序和其他账户无法通过它读取或修改你的会议。打印出来的链接让一个浏览器获得访问权，只能用一次；需要新的链接在终端按回车。没有终端时，链接写进数据目录的 `open-link.txt`（只有你本人能读）。重启之后请打开新链接。没有关闭这项校验的选项。它防不了在你自己账户下、没有沙盒限制的程序：那样的程序本来就能直接读数据目录。
+
+## 卸载
+
+删除应用不会删除会议数据。会议和录音、资料、声纹、模型、设置、AI 密钥一起保存在[数据目录](#数据和迁移)里。删除这个目录之前，先导出想保留的内容。
+
+**macOS**
+
+1. 按 Command–Q 退出 Deban。
+2. 从“应用程序”里删除 Deban。
+3. 要删除数据，在访达里选“前往”→“前往文件夹”，输入 `~/.local/share/deban`，把这个文件夹移到废纸篓。旁边如果还有 `deban-oss`，一起删掉。
+4. macOS 还会在 `~/Library` 里为应用保留一些小文件：`Application Support/Deban-Desktop`、`WebKit/app.deban.desktop`、`Caches/app.deban.desktop`、`HTTPStorages/app.deban.desktop`，以及（如果有）`Preferences/app.deban.desktop.plist`。想清干净就一并删除。系统设置的“隐私与安全性”列表里可能仍会显示 Deban。
+
+**Windows**（以下步骤按代码写成，没有在 Windows 电脑上验证过）
+
+1. 右键通知区域里的 Deban 图标，选 **Quit Deban**。
+2. 打开“设置”→“应用”→“安装的应用”，找到 Deban 并卸载。卸载程序里的“删除应用程序数据”勾选框不会删除会议数据。
+3. 要删除数据，删掉 `%USERPROFILE%\.local\share\deban`。
+4. `%LOCALAPPDATA%\Deban` 和 `%LOCALAPPDATA%\ai.deban.desktop` 里可能留有日志和窗口数据，把这两个文件夹也删掉。
 
 ## 桌面版构建
 
@@ -72,7 +90,9 @@ Web 版通过浏览器共享标签页采集音频；桌面版可以采集其他�
 
 打开**设置 → AI 连接**，选择 OpenAI、Anthropic、Google Gemini、Grok、Kimi、DeepSeek、OpenRouter、OpenCode Zen 或兼容 OpenAI API 的服务。输入模型 ID 和 API Key，测试连接后保存。使用兼容 OpenAI API 的服务时，还需输入 API Base URL，本地服务的示例为 `http://127.0.0.1:11434/v1`。远程地址使用 HTTPS。
 
-Key 保存在本地服务的数据目录中。测试或保存连接时会发送一条简短的固定提示。已保存连接时，每次启动也会用同样的方式检查连接：请求用你的密钥发送，不含任何会议内容。启动时还可能为未正常结束的会议补做总结，以及扩展新增专长的关键词。
+Key 以明文保存在数据目录的 `ai-connection.json` 里。在 macOS 上只有你的账户能读这个文件；在 Windows 上它沿用你的用户文件夹的权限，所以这台电脑的管理员也能读。它不存放在钥匙串或 Windows 凭据管理器里，`.deban` 归档也不包含它。
+
+第一次向本机以外的服务商发送内容之前，Deban 会说明发给谁、发什么；你读过之前不会发送任何内容。测试或保存连接时会发送一条简短的固定提示，已保存连接时每次启动也会用同样的方式检查连接：请求用你的密钥发送，不含任何会议内容。启动时还可能为未正常结束的会议补做总结，以及扩展新增专长的关键词。
 
 启用 AI 功能时，会按需向所选服务商发送以下内容：
 
@@ -85,9 +105,23 @@ Key 保存在本地服务的数据目录中。测试或保存连接时会发送�
 
 录音和转写过程保留在本机。未配置 AI 时仍可录音、转写和查看历史。
 
+## 对外连接
+
+Deban 本身会发起这些连接：
+
+| 连接到 | 什么时候 | 怎样避免 |
+| --- | --- | --- |
+| `huggingface.co`，大文件会跳转到 `us.aws.cdn.hf.co`（不同地区的下载服务器可能不同） | 首次启动下载语音识别模型。说话人模型在你同意开启说话人识别后才下载。已经下好且完整的文件不会重新下载。 | 每个模型需要下载一次，之后录音和转写可以离线使用。 |
+| 你选择的 AI 服务：`api.openai.com`、`api.anthropic.com`、`generativelanguage.googleapis.com`、`api.x.ai`、`api.moonshot.ai`、`api.moonshot.cn`、`api.deepseek.com`、`openrouter.ai`、`opencode.ai`，或你填写的地址 | 只在保存或测试过 AI 连接时：测试或保存时、每次启动时、使用 AI 功能时 | 不设置，或在**设置 → AI 连接**里点**清除连接** |
+| 微软（仅 Windows） | 电脑上没有 WebView2 运行时的话，安装程序会下载 | 事先装好运行时 |
+
+设置里的官网和 GitHub 链接只在点击时打开。Deban 没有使用情况分析、崩溃上报，也没有自动检查更新。Windows 上的 WebView2 运行时是微软的组件，它的更新和隐私设置另行管理。
+
+**代理：** 下载模型时走系统代理和 `HTTPS_PROXY`。AI 请求不走代理：直接连接，也不跟随跳转。只允许经代理上网的网络里，AI 功能无法使用。
+
 ## 数据和迁移
 
-默认数据目录为 `~/.local/share/deban`。设置了 `$XDG_DATA_HOME` 时，使用 `$XDG_DATA_HOME/deban`。也可以设置 `MC_DATA_DIR` 指定其他目录。后端日志文件名为 `app.log`，只记录编号、数量和耗时，不记录会议内容。
+默认数据目录为 `~/.local/share/deban`。设置了 `$XDG_DATA_HOME` 时，使用 `$XDG_DATA_HOME/deban`。Windows 上默认是 `C:\Users\<你的用户名>\.local\share\deban`。macOS 上这是隐藏目录，在访达里用“前往”→“前往文件夹”粘贴路径打开。正在使用的路径显示在**设置 → 数据与备份**里。也可以设置 `MC_DATA_DIR` 指定其他目录。后端日志文件名为 `app.log`，只记录编号、数量和耗时，不记录会议内容。
 
 删除的会议、资料和人员会进入“最近删除”，除非提前清除，否则保留 30 天。在那里清除会议或资料时，接续会议沿用的内容、提醒里引用的片段和存进资料库的会议简介会一起清除。AI 在其他会议的总结和提醒里转述过的内容，以及会议记录里已经写下的姓名会保留，别的会议也在用的会议简介同样保留。Deban 还会在 `backups/` 中自动保存数据库副本：最近 10 份，另外每次数据库结构升级前都会留一份。删除的文字和声纹可能留在这些副本中。在**设置 → 数据与备份**中可以查看它们占用的空间，并一键全部删除。升级前的副本在你于该处确认清理之前不会被删除；确认之后只保留最新两份。导出的归档也会在 `exports/` 中保留一份。
 
