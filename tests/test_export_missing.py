@@ -126,6 +126,22 @@ class MovedFolderTests(unittest.TestCase):
                     out.writestr(n, src.read(n))
         self.assertTrue(self.load(str(short))["summaries"][0]["mismatch"])
 
+    def test_a_list_of_missing_files_that_cannot_be_read_does_not_stop_an_import(self):
+        archive, manifest, _ = self.export(self.old)
+        broken = ({"missing": {"recordings": "lots", "documents": 0, "meetings": []}},
+                  {"missing": {"recordings": [1], "documents": 0, "meetings": []}},
+                  {"missing": {"recordings": 1, "documents": 0, "meetings": 5}},
+                  {"missing": {"recordings": float("inf")}}, {"missing": ["budget"]}, {"counts": [3]})
+        for number, change in enumerate(broken):
+            damaged = self.tmp / f"damaged-{number}.deban"
+            with zipfile.ZipFile(archive) as src, zipfile.ZipFile(damaged, "w") as out:
+                for n in src.namelist():
+                    text = json.dumps({**manifest, **change}) if n == "manifest.json" else src.read(n)
+                    out.writestr(n, text)
+            summary = self.load(str(damaged), into=f"damaged-{number}")["summaries"][0]
+            self.assertEqual((summary["meetings"], summary["errors"]), (1, []), change)
+            self.assertEqual("missing" in summary, "missing" not in change, change)
+
     def test_a_missing_document_names_its_meeting_and_no_file(self):
         (self.old / "contexts" / self.doc).unlink()
         _, manifest, _ = self.export(self.old)

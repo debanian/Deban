@@ -226,6 +226,19 @@ def _restore_config(z, names):
         config.update(patch)
 
 
+def _listed_missing(lost):
+    """What the archive says was left out of it. Only for telling the user, so an
+    entry that cannot be understood counts as not there."""
+    try:
+        meetings = lost.get("meetings") or []
+        if not isinstance(meetings, list):
+            return None
+        return {"recordings": int(lost.get("recordings") or 0), "documents": int(lost.get("documents") or 0),
+                "meetings": [str(x) for x in meetings]}
+    except (AttributeError, TypeError, ValueError, OverflowError):
+        return None
+
+
 def import_archive(src: pathlib.Path, restore_voiceprints=False) -> dict:
     src = pathlib.Path(src)
     if not zipfile.is_zipfile(src):
@@ -247,13 +260,12 @@ def import_archive(src: pathlib.Path, restore_voiceprints=False) -> dict:
         if int(man.get("export_version", 1)) > EXPORT_VERSION:
             raise ImportError_(f"archive was written by a newer Deban (export v{man.get('export_version')}); please update the app")
         tmpd = pathlib.Path(tmp)
-        listed = man.get("counts") or {}
+        listed = man.get("counts")
+        listed = listed if isinstance(listed, dict) else {}
         summary["archive"] = {k: listed[k] for k in ("meetings", "recordings", "contexts") if isinstance(listed.get(k), int)}
-        lost = man.get("missing")
-        if isinstance(lost, dict):
-            summary["missing"] = {"recordings": int(lost.get("recordings") or 0),
-                                  "documents": int(lost.get("documents") or 0),
-                                  "meetings": [str(x) for x in lost.get("meetings") or []]}
+        lost = _listed_missing(man.get("missing"))
+        if lost:
+            summary["missing"] = lost
         found = {"meetings": 0, "recordings": 0, "contexts": 0}
 
         spk_map = {}
