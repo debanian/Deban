@@ -4,6 +4,7 @@ import { T, onLangChange } from './i18n.js'
 import { api, post } from './api.js'
 import { prepareCapture } from './capture.js'
 import { confirmBeforeStart, aiNotice } from './consent.js'
+import { macBridge, openScreenRecordingSettings } from './macShell.js'
 import Live from './views/Live.jsx'
 import History from './views/History.jsx'
 import Library from './views/Library.jsx'
@@ -104,6 +105,7 @@ export default function App() {
     setLiveTitle(v)
   }
   const [toast, setToast] = useState('')
+  const [noSpeech, setNoSpeech] = useState(false)
   const [rosterTick, setRosterTick] = useState(0)
   const [histTick, setHistTick] = useState(0)
   const [histOpenId, setHistOpenId] = useState(null)
@@ -172,8 +174,14 @@ export default function App() {
           if (ev.mode === 'recording') setView((v) => (v === 'history' ? 'live' : v))
           break
         case 'meeting_done':
-          setToast(T('archivedDone'))
-          setTimeout(() => setToast(''), 4000)
+          if (ev.no_speech) {
+            // A warning that stays, instead of saying it was saved.
+            setNoSpeech(true)
+            setToast('')
+          } else {
+            setToast(T('archivedDone'))
+            setTimeout(() => setToast(''), 4000)
+          }
           setHistTick((t) => t + 1)
           break
         case 'notice':
@@ -182,7 +190,7 @@ export default function App() {
           if (ev.text === 'audio_lost') flash(window.__DEBAN_DESKTOP__ === true ? 'desktopAudioLost' : 'captureLost')
           break
         case 'reset':
-          setUtts([]); setIvs([]); setCurrentIv(null); setSuggests({})
+          setUtts([]); setIvs([]); setCurrentIv(null); setSuggests({}); setNoSpeech(false)
           break
         case 'spk_suggest':
           setSuggests((m) => ({ ...m, [ev.spk]: { member: ev.member, name: ev.name } }))
@@ -436,6 +444,11 @@ export default function App() {
           </span>
         </header>
         <main className="view">
+          {noSpeech && <div className="live-notice warn" role="alert" data-notice="no-speech">
+            {T('noSpeechEnded')}
+            {macBridge() && <>{' '}<button onClick={() => openScreenRecordingSettings().catch(() => flash('desktopPermissionError'))}>{T('openSystemSettings')}</button></>}
+            {' '}<button className="ghost" onClick={() => setNoSpeech(false)} aria-label={T('close')}><IcX size={13} /></button>
+          </div>}
           {asrError && <div className="live-notice">{T('modelFailed')}
             {' '}<button onClick={async () => { setAsrError(''); await post('/models/prepare', {}) }}>{T('fatalRetry')}</button>
           </div>}

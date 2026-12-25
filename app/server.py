@@ -358,7 +358,7 @@ def meeting_resume():
 
 @app.post("/api/meeting/end")
 def meeting_end():
-    mid = pipeline.end_meeting()
+    mid = pipeline.end_meeting(by_user=True)
     return {"meeting_id": mid, "state": pipeline.state}
 
 
