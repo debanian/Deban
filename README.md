@@ -24,7 +24,7 @@ Deban runs as a desktop app or in your browser and transcribes meeting audio on 
 
 ### macOS desktop app
 
-[Download Deban for Apple Silicon (macOS 15+)](https://github.com/debanian/Deban/releases/latest). Open the DMG and drag Deban to Applications. The app includes its local backend; no terminal, Python or Node.js installation is needed. Allow screen and system audio recording when prompted. The first launch downloads speech models. Closing the window keeps Deban running. Click the Dock icon to reopen it, or press Command–Q to quit.
+[Download Deban for Apple Silicon (macOS 15+)](https://github.com/debanian/Deban/releases/latest). Open the DMG and drag Deban to Applications. The app includes its local backend; no terminal, Python or Node.js installation is needed. When macOS asks, allow Deban under **Screen & System Audio Recording**. The first launch downloads speech models. Closing the window keeps Deban running. Click the Dock icon to reopen it, or press Command–Q to quit.
 
 ### Windows desktop app
 
