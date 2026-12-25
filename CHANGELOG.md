@@ -24,6 +24,7 @@
 - Settings shows the space used by database backups and can delete them. After you confirm once, only the two newest copies made before a database upgrade are kept.
 - Text and Markdown files saved as UTF-8, UTF-16 with a byte order mark, Shift_JIS or GB18030 are read the same way on macOS and Windows. A file whose encoding cannot be told is not added; save it as UTF-8. If a file added earlier shows garbled characters, delete it and add it again.
 - Western European, Traditional Chinese and Korean text files that are not UTF-8 are now asked to be saved as UTF-8 first. Very short files can still be read wrongly without a message.
+- Text files in ISO-2022-JP, an older Japanese email encoding, are not detected: they are added with unreadable text and no message. Save them as UTF-8 first.
 
 ## 1.0.2
 
