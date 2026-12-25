@@ -1,6 +1,6 @@
 import yaml
 
-from .. import config
+from .. import answers, config
 
 DEFAULT = {
     "name": "",
@@ -106,9 +106,9 @@ def expand_keywords(llm):
     missing = [t for t in terms if t not in ext]
     if not missing:
         return 0
-    data = llm.chat_json(EXPAND_SYS, "\n".join(missing), max_tokens=900, role="classifier") or {}
+    data = answers.mapping(llm.chat_json(EXPAND_SYS, "\n".join(missing), max_tokens=900, role="classifier"), "keywords answer")
     for t in missing:
-        vals = data.get(t) or []
+        vals = answers.strings({"keywords": data.get(t)}, "keywords")  # the term itself is not for the log
         import re as _re
         _cjk = _re.compile(r"[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]")
         def _ok(v):

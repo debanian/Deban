@@ -10,6 +10,7 @@ import json
 import logging
 import re
 
+from . import answers
 from .logging_setup import describe
 
 log = logging.getLogger("native")
@@ -113,10 +114,12 @@ def translate(llm, texts, target, names=(), timeout=45.0):
         # Room to spare: a model that reasons first spends the limit on that and returns nothing.
         data = llm.chat_json(system, user, max_tokens=min(6000, 2000 + 300 * len(texts)), timeout=timeout,
                              role="translation")
-        for item in (data or {}).get("items") or []:
-            n = int(item.get("n")) - 1
-            text = str(item.get("text") or "").strip()
-            if 0 <= n < len(texts) and written_in(text, target, names):
+        for item in answers.listed(answers.mapping(data, "translations"), "items"):
+            item = answers.mapping(item, "items[]")
+            n = (answers.number(item, "n") or 0) - 1
+            text = answers.text(item, "text").strip()
+            if n in range(len(texts)) and written_in(text, target, names):
+                n = int(n)
                 out[n] = text[:600]
     except Exception as error:
         log.warning("explanation translation failed: %s", describe(error))

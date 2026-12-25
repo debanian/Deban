@@ -149,6 +149,62 @@ print(json.dumps(bad))
         self.assertEqual(out, [])
 
 
+# Made-up bad answers: no recorded one had a wrong type in these fields.
+MORE = """
+from app import memory, native_text
+from app.context import profile
+base = db.insert("utterances", {"meeting_id": mid, "speaker_id": -1, "start_time": 2, "ts": 2, "text": "金曜日までに私が資料を確認しておきます"})
+third = db.insert("utterances", {"meeting_id": mid, "speaker_id": 0, "start_time": 3, "ts": 3, "text": "分かりました、お願いします"})
+"""
+
+
+class OtherAnswerTests(Case):
+    def run_more(self, code):
+        return self.run_app(MORE + code)
+
+    def test_a_bad_line_of_the_summary_costs_only_itself(self):
+        out = self.run_more("""
+answer["content"] = {"summary": ["plain", {"text": "良い", "uid": uid, "owner": ["田村", "林"]}, 5, None,
+                                 {"text": ["一つ", 3, "二つ"], "uid": "x"}, {"text": {"1": "x"}}, {"text": None}],
+                     "decisions": "not a list",
+                     "todos": [{"text": "資料を作る", "owner": {"a": 1}, "src": ["a"]}, ["nested"], {"owner": "林"}]}
+summary, todos, decisions = pipeline._final_summary(mid)
+answer["content"] = ["not", "an", "object"]
+print(json.dumps([[i["text"] for i in summary], summary[0].get("owner"), [(i["text"], i.get("owner"), i.get("src")) for i in todos],
+                  decisions, pipeline._final_summary(mid)]))
+""")
+        self.assertEqual(out, [["良い", "一つ 二つ"], "田村 林", [["資料を作る", None, "a"]], [], [[], [], []]])
+
+    def test_live_topics(self):
+        out = self.run_more("""
+answer["content"] = {"title": ["予定", "確認"], "points": ["一つ", 3, None, {"text": ["二つ"], "uid": uid}, {"x": 1}],
+                     "noise": "x", "fixes": ["bad", {"id": "x"}], "merge_with_prev": "false"}
+pipeline._summarize(mid, [{"uid": uid, "ts": 1, "spk": 0, "text": "a", "zh": ""}])
+row = db.query_one("SELECT title, points FROM topics ORDER BY id DESC LIMIT 1")
+answer["content"] = ["x"]
+pipeline._summarize(mid, [{"uid": uid, "ts": 1, "spk": 0, "text": "a", "zh": ""}])
+print(json.dumps([row["title"], [p["text"] for p in json.loads(row["points"])], db.query_one("SELECT COUNT(*) n FROM topics")["n"]]))
+""")
+        self.assertEqual(out, ["予定 確認", ["一つ", "二つ"], 1])
+
+    def test_memory_terms_translations_and_keywords(self):
+        out = self.run_more("""
+answer["content"] = {"facts": ["bad", {"text": ["資料を", "確認する"], "uid": base, "kind": None, "due": {"a": 1}}, {"text": "x", "uid": "y"}]}
+memory.extract_from_meeting(mid, pipeline.llm, "Japanese")
+facts = [r["text"] for r in db.query("SELECT text FROM my_facts")]
+pipeline.cur_brief = "brief"
+answer["content"] = {"terms": ["Orca", 3, {"a": 1}], "rules": ["bad", {"desc": ["値段"], "keywords": "見積もり"}, {"desc": "x", "keywords": None}]}
+pipeline._extract_meeting_terms(mid)
+answer["content"] = {"items": ["bad", {"n": "x", "text": "好的"}, {"n": 2, "text": ["需要", "确认吗"]}, {"n": 9, "text": "好的"}]}
+translated = native_text.translate(pipeline.llm, ["a", "b"], "zh")
+answer["content"] = ["x"]
+profile.save({"expertise": ["release"]})
+profile.expand_keywords(pipeline.llm)
+print(json.dumps([facts, pipeline.meeting_terms, pipeline.meeting_rules, translated]))
+""")
+        self.assertEqual(out, [["資料を 確認する"], ["Orca"], [{"desc": "値段", "keywords": ["見積もり"]}], ["", "需要 确认吗"]])
+
+
 class LogTests(Case):
     def test_the_log_names_the_field_and_the_type_only(self):
         out = self.run_app("""
