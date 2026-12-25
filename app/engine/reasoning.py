@@ -1,12 +1,14 @@
 import json
 import logging
+import threading
 import time
 
-from .. import config, db, explain, localization
+from .. import config, db, explain, localization, native_text
 from ..context import profile, glossary, files
 from .. import memory
 from ..events import bus
 from ..llm import LLMUnavailable
+from ..logging_setup import describe
 from .rules import QUESTION_RE
 
 log = logging.getLogger("engine")
@@ -98,6 +100,7 @@ class ReasoningEngine:
         self.lane_bias = {}
         self.recent = []
         self.meeting_counts = {}
+        self._replies_lock = threading.Lock()
 
     RELAX_BIAS = 3
     RELAX_CONF = 0.85
@@ -277,7 +280,7 @@ class ReasoningEngine:
             if not judged:
                 raise
             log.warning("engine: explanation did not arrive (lane=%s)", lane, exc_info=True)
-            self._stop_explaining(judged[0])
+            self._complete_explanation(judged[0], {})
             return judged[0]
         if judged:
             if judged[0]:
@@ -288,7 +291,10 @@ class ReasoningEngine:
             raise LLMUnavailable("no_usable_answer")
         if not data:
             return None
-        return self._judge(data, meeting_id, utterance_id, trigger_text, trigger_spk, lane, t0)
+        ev = self._judge(data, meeting_id, utterance_id, trigger_text, trigger_spk, lane, t0)
+        if ev and native:
+            self._complete_explanation(ev, data)
+        return ev
 
     def _explanation(self, data, reply_src):
         """Checked explanation fields of one answer; empty when not asked for."""
@@ -296,29 +302,93 @@ class ReasoningEngine:
             return "", {}
         ask = data.get("ask_native")
         ask = ask.strip()[:300] if isinstance(ask, str) else ""
-        names = [*self.speakers.known_names(), *(config.get("my_names") or []), config.get("self_name")]
+        names = self._names()
+        if not native_text.written_in(ask, explain.native_language(), names):
+            ask = ""
         return ask, explain.reply_fields(reply_src, data.get("reply_meaning"), data.get("reply_ruby"), names)
 
-    def _stop_explaining(self, ev):
-        """No explanation is coming: the card shows the reason again."""
-        if ev:
-            bus.publish({"type": "intervention_update", "iv_id": ev["iv_id"], "uid": ev["uid"],
-                         "replies": ev["replies"], "explaining": False})
+    def _names(self):
+        """What may stand in a sentence without saying which language it is in."""
+        terms = [t for t in glossary.load() if native_text.is_foreign_term(t)]
+        return [*self.speakers.known_names(), *(config.get("my_names") or []), config.get("self_name"), *terms]
+
+    def _store_explanation(self, iv_id, uid, ask="", fields=None, stances=None, **event):
+        """Merge into the stored alert and tell the window. Several threads add to
+        one alert, so each merges into what is there now. Returns the replies."""
+        with self._replies_lock:
+            row = db.query_one("SELECT ask_native, replies FROM interventions WHERE id=?", (iv_id,))
+            if not row:
+                return None
+            replies = json.loads(row["replies"] or "{}")
+            for stance, reply in (stances or {}).items():
+                replies.setdefault(stance, reply)
+            for stance, extra in (fields or {}).items():
+                replies.setdefault(stance, {}).update(extra)
+            ask = ask or row["ask_native"] or ""
+            db.execute("UPDATE interventions SET ask_native=?, replies=? WHERE id=?", (ask, db.to_json(replies), iv_id))
+            bus.publish({"type": "intervention_update", "iv_id": iv_id, "uid": uid, "ask_native": ask,
+                         "replies": replies, **event})
+            return replies
+
+    def publish_replies(self, iv_id, uid):
+        """The stored replies as they are now, including anything added meanwhile."""
+        self._store_explanation(iv_id, uid)
 
     def _add_explanation(self, ev, data):
         ask, fields = self._explanation(data, ev["reply_src"])
-        if not ask:
-            self._stop_explaining(ev)
-        if not ask and not fields:
-            return
         # The published alert is not edited: another thread may be sending it.
-        row = db.query_one("SELECT replies FROM interventions WHERE id=?", (ev["iv_id"],))
-        stored = json.loads((row or {}).get("replies") or "{}")
-        stored.setdefault(ev["stance"], {}).update(fields)
-        db.execute("UPDATE interventions SET ask_native=?, replies=? WHERE id=?",
-                   (ask, db.to_json(stored), ev["iv_id"]))
-        bus.publish({"type": "intervention_update", "iv_id": ev["iv_id"], "uid": ev["uid"],
-                     "ask_native": ask, "replies": stored})
+        if ask or fields:
+            self._store_explanation(ev["iv_id"], ev["uid"], ask=ask, fields={ev["stance"]: fields})
+        self._complete_explanation(ev, data)
+
+    def _complete_explanation(self, ev, data):
+        """Ask once more, as a translation, for what the answer lacked or gave in
+        another language. The alert is already out and does not wait for this."""
+        native = explain.native_language()
+        if not ev or not native:
+            return
+        row = db.query_one("SELECT ask_native, replies FROM interventions WHERE id=?", (ev["iv_id"],))
+        if not row:
+            return
+        reply = json.loads(row["replies"] or "{}").get(ev["stance"]) or {}
+        wanted = {}
+        if not row["ask_native"]:
+            # An explanation given in the meeting language still says what was asked.
+            given = data.get("ask_native")
+            wanted["ask"] = given if isinstance(given, str) and native_text.written_in(
+                given, str(config.get("src_lang") or "ja")) else ev["question"]
+        if reply.get("src") and not reply.get("meaning"):
+            wanted["meaning"] = reply["src"]
+        wanted = {k: v for k, v in wanted.items() if v and v.strip()}
+        if wanted:
+            threading.Thread(target=self._translate_explanation, args=(ev, native, wanted),
+                             daemon=True, name="explain-translate").start()
+        elif not row["ask_native"]:
+            self._store_explanation(ev["iv_id"], ev["uid"], explaining=False)
+
+    def _translate_explanation(self, ev, native, wanted):
+        try:
+            got = dict(zip(wanted, native_text.translate(self.llm, list(wanted.values()), native, self._names())))
+            fields = {ev["stance"]: {"meaning": got["meaning"]}} if got.get("meaning") else None
+            # Whatever is still missing is not coming: the card shows the reason again.
+            self._store_explanation(ev["iv_id"], ev["uid"], ask=got.get("ask", ""), fields=fields, explaining=False)
+        except Exception as e:
+            log.warning("explanation not completed for #%s: %s", ev["iv_id"], describe(e))
+
+    def complete_meanings(self, iv_id, uid):
+        """The same for the other attitudes, after they are on screen."""
+        native = explain.native_language()
+        row = db.query_one("SELECT stance, replies FROM interventions WHERE id=?", (iv_id,))
+        if not native or not row:
+            return
+        replies = json.loads(row["replies"] or "{}")
+        wanted = {s: r["src"] for s, r in replies.items() if s != row["stance"] and r.get("src") and not r.get("meaning")}
+        if not wanted:
+            return
+        got = native_text.translate(self.llm, list(wanted.values()), native, self._names())
+        fields = {s: {"meaning": text} for s, text in zip(wanted, got) if text}
+        if fields:
+            self._store_explanation(iv_id, uid, fields=fields)
 
     def _judge(self, data, meeting_id, utterance_id, trigger_text, trigger_spk, lane, t0,
                stored=None, published=None, explaining=False):
@@ -518,6 +588,7 @@ class ReasoningEngine:
             sys_p = f"{sys_p}\n\n{explain.instructions('stances', native)}"
             max_tokens, timeout = 1800, 45.0
         data = self.llm.chat_json(sys_p, user_p, max_tokens=max_tokens, timeout=timeout, role="answer") or {}
+        added = {}
         for s in missing:
             d = data.get(s) or {}
             if d.get("src") or d.get("guide"):
@@ -526,7 +597,14 @@ class ReasoningEngine:
                 if native:
                     names = [*self.speakers.known_names(), *(config.get("my_names") or []), config.get("self_name")]
                     replies[s].update(explain.reply_fields(replies[s]["src"], d.get("meaning"), d.get("ruby"), names))
-        db.execute("UPDATE interventions SET replies=? WHERE id=?", (db.to_json(replies), iv_id))
+                added[s] = replies[s]
+        # Merged: the explanation of the first reply may have been added meanwhile.
+        with self._replies_lock:
+            row = db.query_one("SELECT replies FROM interventions WHERE id=?", (iv_id,))
+            replies = json.loads((row or {}).get("replies") or "{}")
+            for s, reply in added.items():
+                replies.setdefault(s, reply)
+            db.execute("UPDATE interventions SET replies=? WHERE id=?", (db.to_json(replies), iv_id))
         return replies
 
     def refine(self, iv_id, style):
