@@ -140,6 +140,14 @@ print(json.dumps({{target: [t for t, want in items.items() if native_text.writte
 """)
         self.assertEqual(out, {target: [] for target in CASES})
 
+    def test_its_log_lines_keep_their_numbers(self):
+        # A logger the formatter does not know has its arguments removed.
+        out = self.run_app("""
+from app.logging_setup import OWN_LOGGERS
+print(json.dumps(native_text.log.name in OWN_LOGGERS))
+""")
+        self.assertTrue(out)
+
 
 class AlertTests(Case):
     def test_an_explanation_in_the_wrong_language_is_translated_after_the_alert(self):
