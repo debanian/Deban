@@ -8,6 +8,7 @@ before the explanation starts to arrive.
 import re
 
 from . import config, localization
+from .native_text import written_in
 
 # What can be said in one breath.
 REPLY_LIMITS = {"ja": 40, "zh": 35, "en": 20}
@@ -159,7 +160,8 @@ def clean_ruby(sentence, pieces, names=()):
 def reply_fields(sentence, meaning, ruby, names=()):
     """Meaning and furigana to store beside one suggested reply."""
     out = {}
-    if isinstance(meaning, str) and meaning.strip():
+    native = native_language()
+    if isinstance(meaning, str) and meaning.strip() and (not native or written_in(meaning, native, names)):
         out["meaning"] = meaning.strip()[:300]
     if str(config.get("src_lang")) == "ja":
         checked = clean_ruby(sentence, ruby, names)

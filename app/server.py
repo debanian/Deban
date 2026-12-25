@@ -16,7 +16,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, SecretStr
 
 from . import APP_NAME, APP_VERSION, config, consent, db, erased_files, meetings, trash, localization
-from .context import files as ctx_files, glossary, profile
+from .context import files as ctx_files, glossary, profile, textstore
 from .events import bus
 from .llm import LLMUnavailable
 from .pipeline import pipeline
@@ -778,12 +778,16 @@ def meeting_attach(mid: int, a: AttachIn):
 
 @app.get("/api/profile")
 def profile_get():
-    return profile.load()
+    path = profile.unreadable()
+    return {**profile.load(), "unreadable": path} if path else profile.load()
 
 
 @app.put("/api/profile")
 def profile_put(p: dict):
-    out = profile.save(p)
+    try:
+        out = profile.save(p)
+    except textstore.Unreadable:
+        raise HTTPException(409, "unreadable")
     import threading
     threading.Thread(target=lambda: profile.expand_keywords(pipeline.llm), daemon=True).start()
     return out
@@ -791,12 +795,16 @@ def profile_put(p: dict):
 
 @app.get("/api/glossary")
 def glossary_get():
-    return glossary.load()
+    path = glossary.unreadable()
+    return {"unreadable": path} if path else glossary.load()
 
 
 @app.put("/api/glossary")
 def glossary_put(terms: list[str]):
-    out = glossary.save(terms)
+    try:
+        out = glossary.save(terms)
+    except textstore.Unreadable:
+        raise HTTPException(409, "unreadable")
     pipeline.asr.set_glossary(out)
     return out
 
