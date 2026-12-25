@@ -6,6 +6,7 @@ from .. import config, db, explain, localization
 from ..context import profile, glossary, files
 from .. import memory
 from ..events import bus
+from ..llm import LLMUnavailable
 from .rules import QUESTION_RE
 
 log = logging.getLogger("engine")
@@ -282,6 +283,9 @@ class ReasoningEngine:
             if judged[0]:
                 self._add_explanation(judged[0], data or {})
             return judged[0]
+        if data is None:
+            # Empty or unreadable both times, which is not the same as "no alert needed".
+            raise LLMUnavailable("no_usable_answer")
         if not data:
             return None
         return self._judge(data, meeting_id, utterance_id, trigger_text, trigger_spk, lane, t0)

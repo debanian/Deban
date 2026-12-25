@@ -21,6 +21,7 @@
 - The notice shown before text is sent to an AI provider also names decisions, to-dos and the questions you ask.
 - Deban now tells the AI not to make up dates, numbers or promises in suggested replies, and to suggest a short holding reply when your answer is not known. This changes what is sent to the AI provider in every language.
 - The status shown during a meeting now reads “In meeting” (会议中, 会議中) instead of wording that suggested people were being monitored.
+- When the AI model is too slow or returns nothing, this is now said: the meeting screen notes once that an alert may be missing, a name-call card says the reply could not be generated instead of that none is needed, a failed connection check gives its reason, and AI settings warn about models that think for a long time.
 - Settings shows the space used by database backups and can delete them. After you confirm once, only the two newest copies made before a database upgrade are kept.
 - Text and Markdown files saved as UTF-8, UTF-16 with a byte order mark, Shift_JIS or GB18030 are read the same way on macOS and Windows. A file whose encoding cannot be told is not added; save it as UTF-8. If a file added earlier shows garbled characters, delete it and add it again.
 - Western European, Traditional Chinese and Korean text files that are not UTF-8 are now asked to be saved as UTF-8 first. Very short files can still be read wrongly without a message.
