@@ -1,4 +1,4 @@
-"""A meeting that ends by itself without a word is not reported as saved."""
+"""A meeting that ends by itself without a word, or is cut off, says why instead of "saved"."""
 import unittest
 
 from test_erase import Case
@@ -12,7 +12,7 @@ def done():
     while True:
         ev = events.get(timeout=10)
         if ev["type"] == "meeting_done":
-            return ev["no_speech"]
+            return ev["warning"]
 
 def archiver():
     # Stands in for the recognition worker, which is not running here.
@@ -32,24 +32,44 @@ def say(mid):
 
 
 class NoSpeechTests(Case):
-    def test_only_a_meeting_that_ended_by_itself_without_speech_is_flagged(self):
+    def test_what_is_said_when_a_meeting_ends(self):
         out = self.run_app(LISTEN + """
 threading.Thread(target=archiver, daemon=True).start()
 result = {}
-client.post(f"/api/meeting/{start()}/capture-ended")
-result["lost_silent"] = done()
+def lost(mid, query=""):
+    client.post(f"/api/meeting/{mid}/capture-ended{query}")
+    return done()
+result["silent_sharing_ended"] = lost(start())
 pipeline.end_meeting(expected_mid=start())
-result["auto_silent"] = done()
+result["silent_auto_end"] = done()
+result["silent_stalled"] = lost(start(), "?stalled=true")
 start()
 client.post("/api/meeting/end")
-result["user_silent"] = done()
+result["silent_ended_by_user"] = done()
 mid = start(); say(mid)
-client.post(f"/api/meeting/{mid}/capture-ended")
-result["lost_after_speech"] = done()
+result["sharing_ended"] = lost(mid)
+mid = start(); say(mid)
+result["stalled"] = lost(mid, "?stalled=true")
+mid = start(); say(mid)
+pipeline.end_meeting(expected_mid=mid, cut_off="interrupted")
+result["interrupted"] = done()
 print(json.dumps(result))
 """)
-        self.assertEqual(out, {"lost_silent": True, "auto_silent": True,
-                               "user_silent": False, "lost_after_speech": False})
+        self.assertEqual(out, {"silent_sharing_ended": "no_speech", "silent_auto_end": "no_speech",
+                               "silent_stalled": "stalled", "silent_ended_by_user": None,
+                               "sharing_ended": None, "stalled": "stalled", "interrupted": "interrupted"})
+
+    def test_the_wait_for_audio_starts_once_the_meeting_has_started(self):
+        out = self.run_app("""
+seen = []
+class SlowDetector:
+    def __init__(self, *a, **k): seen.append(pipeline.capture_seen)
+meeting_pipeline.ChannelVAD = SlowDetector
+pipeline.capture_seen = 1.0  # left from an earlier meeting
+client.post("/api/meeting/start", json={"consent": True})
+print(json.dumps([seen, pipeline.capture_seen > 1.0]))
+""")
+        self.assertEqual(out, [[None, None], True])
 
     def test_a_line_still_being_recognised_counts_as_speech(self):
         out = self.run_app(LISTEN + """
@@ -59,7 +79,7 @@ say(mid)  # recognised after the meeting ended, before the queue is drained
 threading.Thread(target=archiver, daemon=True).start()
 print(json.dumps(done()))
 """)
-        self.assertFalse(out)
+        self.assertIsNone(out)
 
 
 if __name__ == "__main__":
