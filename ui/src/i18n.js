@@ -1,3 +1,4 @@
+import { authFetch } from './auth.js'
 import { CONSENT_STRINGS } from './consentStrings.js'
 import { EXPLAIN_STRINGS } from './explainStrings.js'
 
@@ -444,7 +445,7 @@ export function onLangChange(fn) {
 }
 export function getUiLang() { return lang }
 function syncServerLang(l) {
-  try { fetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ui_lang: l }) }).catch(() => {}) } catch {}
+  try { authFetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ui_lang: l }) }).catch(() => {}) } catch {}
 }
 export function setUiLang(l) {
   lang = I18N[l] ? l : 'zh'

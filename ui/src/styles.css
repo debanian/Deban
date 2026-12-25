@@ -888,7 +888,7 @@ button:disabled { opacity: .45; cursor: default; pointer-events: none; }
 .hist-empty-stats .stat { width: min(180px, 100%); }
 .trash-row { flex-wrap: wrap; }
 .trash-row .tr-label { max-width: min(220px, 60%); }
-.cite { display: inline-block; vertical-align: middle; }
+.cite { display: inline-block; vertical-align: middle; text-decoration: none; }
 .lib-row.me { border: 1px dashed var(--border2); background: color-mix(in srgb, var(--accent-soft) 45%, transparent); margin-bottom: 8px; }
 .lib-row .ic.me { background: linear-gradient(135deg, var(--accent), var(--accent-strong)); color: var(--on-accent); }
 .lib-row .me-tag { margin-left: 6px; vertical-align: 2px; }

@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { isImeKey } from '../keyboard.js'
 import { T } from '../i18n.js'
 import { api, post, del } from '../api.js'
+import { authFetch } from '../auth.js'
+import { SignedFrame } from '../components/Signed.jsx'
 import { modal } from '../components/Modal.jsx'
 import { splitFlow, deleteUtt, memberTip } from '../components/splitFlow.js'
 import Transcript from '../components/Transcript.jsx'
@@ -304,7 +306,7 @@ export default function Live({ mode, startedAt, meetingId, ctl, utts, topics, iv
               <span className="dt">📄 {docView.name}</span>
               <span className="dx" onClick={() => setDocView(null)}>✕</span>
             </div>
-            <iframe title="doc" src={`/api/context/${docView.id}/view`} />
+            <SignedFrame title="doc" url={`/api/context/${docView.id}/view`} />
           </div>
         )}
       </div>
@@ -319,7 +321,7 @@ export default function Live({ mode, startedAt, meetingId, ctl, utts, topics, iv
             if (!question.trim() || asking || !llmOn) return
             setAsking(true); setAskError(false); setAnswer('')
             try {
-              const response = await fetch(`/api/meeting/${meetingId}/ask`, {
+              const response = await authFetch(`/api/meeting/${meetingId}/ask`, {
                 method: 'POST', headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ question: question.trim() }),
               })

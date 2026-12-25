@@ -79,7 +79,8 @@ from app import config, db
 from app.context import files
 from app.server import app
 config.ensure_dirs()
-client = TestClient(app, base_url="http://127.0.0.1:8765")
+client = TestClient(app, base_url="http://127.0.0.1:8765",
+                    headers={"Authorization": "Bearer " + __import__("app.access").access.token()})
 def up(name, data):
     return client.post("/api/context", files={"file": (name, data)}).json()
 ja = up("ja.txt", "来週の会議の資料です。".encode("cp932"))

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { T } from '../i18n.js'
 import { post } from '../api.js'
+import { SignedLink } from './Signed.jsx'
 
 export function Cites({ sources, onDoc, onUtt }) {
   const [open, setOpen] = useState(false)
@@ -12,12 +13,16 @@ export function Cites({ sources, onDoc, onUtt }) {
       <span className="cites-k cites-tg" onClick={() => setOpen((o) => !o)} role="button" aria-expanded={open}>
         <span className="chev">{open ? '▾' : '▸'}</span>{T('cites')} <span className="n">{mats.length + utts.length}</span>
       </span>
-      {open && mats.map((m) => (
+      {open && mats.map((m) => (m.id != null && !onDoc ? (
+        <SignedLink key={'m' + m.id} className="cite doc" url={`/api/context/${m.id}/view`} target="_blank" rel="noopener noreferrer">
+          📄 {m.name}
+        </SignedLink>
+      ) : (
         <span key={'m' + (m.id ?? m.name)} className="cite doc"
-              onClick={() => { if (m.id != null) onDoc ? onDoc(m) : window.open(`/api/context/${m.id}/view`, '_blank') }}>
+              onClick={() => { if (m.id != null) onDoc(m) }}>
           📄 {m.name}
         </span>
-      ))}
+      )))}
       {open && utts.map((u) => (
         <span key={'u' + (u.uid ?? u.text)} className="cite utt"
               onClick={() => {

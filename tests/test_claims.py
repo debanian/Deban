@@ -53,7 +53,8 @@ pipeline.llm.connection = _connection({"provider": "openai", "model": "m", "api_
 pipeline.llm._valid = True
 pipeline.ready = True
 pipeline.asr.engine = object()
-client = TestClient(app, base_url="http://127.0.0.1:8765")
+client = TestClient(app, base_url="http://127.0.0.1:8765",
+                    headers={"Authorization": "Bearer " + __import__("app.access").access.token()})
 
 chosen = files.add_text("DOCNAMESECRET", "budget planning SELECTEDDOC details")
 other = files.add_text("never picked", "budget planning UNSELECTEDDOC salary table")

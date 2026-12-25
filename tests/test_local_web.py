@@ -63,7 +63,8 @@ import struct
 from fastapi.testclient import TestClient
 from app.server import app, pipeline
 
-client = TestClient(app, base_url="http://127.0.0.1:8765")
+client = TestClient(app, base_url="http://127.0.0.1:8765",
+                    headers={"Authorization": "Bearer " + __import__("app.access").access.token()})
 received = []
 def receive(mid, samples):
     if mid != 7:
@@ -136,7 +137,8 @@ import httpx
 from fastapi.testclient import TestClient
 from app.server import app, pipeline
 
-client = TestClient(app, base_url="http://127.0.0.1:8765")
+client = TestClient(app, base_url="http://127.0.0.1:8765",
+                    headers={"Authorization": "Bearer " + __import__("app.access").access.token()})
 pipeline.llm._client = httpx.Client(transport=httpx.MockTransport(
     lambda request: httpx.Response(401, json={"error": "invalid"})))
 response = client.put("/api/ai/connection", json={
@@ -160,7 +162,8 @@ from app import config, exporter
 from app.llm import LLM
 from app.server import app, pipeline
 
-client = TestClient(app, base_url="http://127.0.0.1:8765")
+client = TestClient(app, base_url="http://127.0.0.1:8765",
+                    headers={"Authorization": "Bearer " + __import__("app.access").access.token()})
 route = "/api/ai/connection"
 requests = []
 def provider(request):

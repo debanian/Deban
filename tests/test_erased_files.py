@@ -53,7 +53,8 @@ from app import config, db, erased_files, trash
 from app.context import files
 from app.server import app, pipeline
 config.ensure_dirs()
-client = TestClient(app, base_url="http://127.0.0.1:8765")
+client = TestClient(app, base_url="http://127.0.0.1:8765",
+                    headers={"Authorization": "Bearer " + __import__("app.access").access.token()})
 
 def erase_all():
     left = []

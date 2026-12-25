@@ -1,4 +1,5 @@
 import workletUrl from './pcm-processor.js?url&no-inline'
+import { authFetch } from './auth.js'
 
 export async function prepareCapture() {
   if (!navigator.mediaDevices?.getDisplayMedia || !window.AudioContext || !window.AudioWorkletNode) {
@@ -78,7 +79,7 @@ export async function prepareCapture() {
       queued += 1
       pending = pending.then(async () => {
         if (closed) return
-        const response = await fetch(`/api/meeting/${mid}/capture`, {
+        const response = await authFetch(`/api/meeting/${mid}/capture`, {
           method: 'POST', headers: { 'Content-Type': 'application/octet-stream' },
           body: data, signal: AbortSignal.timeout(5000),
         })

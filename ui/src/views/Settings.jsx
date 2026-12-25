@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { isImeKey } from '../keyboard.js'
 import { T, getUiLang, setUiLang } from '../i18n.js'
 import { api, post, put, del } from '../api.js'
+import { authFetch, signedUrl } from '../auth.js'
 import InfoTip from '../components/InfoTip.jsx'
 import TrashCard from '../components/TrashCard.jsx'
 import AISettings from '../components/AISettings.jsx'
@@ -285,12 +286,14 @@ function DataCard() {
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState(null)
   useEffect(() => { api('/about').then(setAbout) }, [])
-  const downloadArchive = () => {
+  const downloadArchive = async () => {
     const now = new Date()
     const pad = (n) => String(n).padStart(2, '0')
     const filename = `deban-all-${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}.deban`
     const a = document.createElement('a')
-    a.href = `/api/export?voiceprints=${vp ? 1 : 0}&filename=${encodeURIComponent(filename)}`
+    const url = await signedUrl(`/api/export?voiceprints=${vp ? 1 : 0}&filename=${encodeURIComponent(filename)}`)
+    if (!url) return
+    a.href = url
     a.download = filename
     a.style.display = 'none'
     document.body.appendChild(a)
@@ -307,7 +310,7 @@ function DataCard() {
     setBusy(true); setResult(null)
     try {
       const fd = new FormData(); fd.append('file', file)
-      const r = await fetch(`/api/import?voiceprints=${vp ? 1 : 0}`, { method: 'POST', body: fd })
+      const r = await authFetch(`/api/import?voiceprints=${vp ? 1 : 0}`, { method: 'POST', body: fd })
       const j = await r.json()
       setResult(j)
     } catch (e) { setResult({ error: String(e) }) }

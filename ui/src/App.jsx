@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, useCallback } from 'react'
 import { isImeKey } from './keyboard.js'
 import { T, onLangChange } from './i18n.js'
 import { api, post } from './api.js'
+import { authFetch, events, onRefused } from './auth.js'
 import { prepareCapture } from './capture.js'
 import { confirmBeforeStart, aiNotice } from './consent.js'
 import Live from './views/Live.jsx'
@@ -61,6 +62,8 @@ export default function App() {
   }, [])
   const [aiPending, setAiPending] = useState(false)
   const [tidying, setTidying] = useState(false)
+  const [locked, setLocked] = useState(false)   // opened without this run's access link
+  useEffect(() => onRefused(() => setLocked(true)), [])
   const [undeleted, setUndeleted] = useState(0)
   const showAiNotice = () => api('/consent', { quiet: true }).then((state) => { if (state?.ai) return aiNotice(state.ai) })
   // A connection saved before this notice existed: show it once the app is open.
@@ -131,15 +134,13 @@ export default function App() {
   }, [])
 
   useEffect(() => {
-    const es = new EventSource('/events')
-    es.onopen = () => {
+    const onOpen = () => {
       setConn('ok')
       setUtts([]); setIvs([])
       liveRef.current.armed = false
       setTimeout(() => { liveRef.current.armed = true }, 1500)
     }
-    es.onerror = () => setConn('dead')
-    es.onmessage = (e) => {
+    const onMessage = (e) => {
       const ev = JSON.parse(e.data)
       switch (ev.type) {
         case 'fatal':
@@ -268,7 +269,8 @@ export default function App() {
           break
       }
     }
-    return () => es.close()
+    const stream = events('/events', { onOpen, onError: () => setConn('dead'), onMessage })
+    return () => stream.close()
   }, [])
 
   const onRenamed = (spk, name) =>
@@ -343,7 +345,7 @@ export default function App() {
     const closeCapture = () => {
       capture.current?.close()
       const mid = startMeetingRef.current
-      if (mid) navigator.sendBeacon(`/api/meeting/${mid}/capture-ended`)
+      if (mid) authFetch(`/api/meeting/${mid}/capture-ended`, { method: 'POST', keepalive: true }).catch(() => {})
     }
     window.addEventListener('pagehide', closeCapture)
     return () => {
@@ -436,6 +438,7 @@ export default function App() {
           </span>
         </header>
         <main className="view">
+          {locked && <div className="live-notice" role="alert" data-notice="locked">{T('accessRefused')}</div>}
           {asrError && <div className="live-notice">{T('modelFailed')}
             {' '}<button onClick={async () => { setAsrError(''); await post('/models/prepare', {}) }}>{T('fatalRetry')}</button>
           </div>}

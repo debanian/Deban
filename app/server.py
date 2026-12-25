@@ -11,11 +11,11 @@ from fastapi import FastAPI, UploadFile, File, Request, HTTPException
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import HTMLResponse, StreamingResponse, PlainTextResponse, FileResponse, JSONResponse
+from fastapi.responses import HTMLResponse, StreamingResponse, PlainTextResponse, FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, SecretStr
 
-from . import APP_NAME, APP_VERSION, config, consent, db, erased_files, meetings, trash, localization
+from . import APP_NAME, APP_VERSION, access, config, consent, db, erased_files, meetings, trash, localization
 from .context import files as ctx_files, glossary, profile
 from .events import bus
 from .llm import LLMUnavailable
@@ -28,17 +28,34 @@ _PORT = config.get("port")
 ALLOWED_HOSTS = {f"127.0.0.1:{_PORT}", f"localhost:{_PORT}", "localhost:5173", "127.0.0.1:5173"}
 
 
-@app.middleware("http")
-async def same_origin_guard(request, call_next):
-    if request.headers.get("host", "") not in ALLOWED_HOSTS:
-        return PlainTextResponse("misdirected", status_code=421)
-    if request.method not in ("GET", "HEAD", "OPTIONS"):
-        origin = request.headers.get("origin")
-        site = request.headers.get("sec-fetch-site")
-        bad_origin = origin is not None and origin != f"http://{request.headers.get('host')}"
-        if bad_origin or site not in (None, "same-origin", "none"):
-            return PlainTextResponse("cross-origin write rejected", status_code=403)
-    return await call_next(request)
+app.add_middleware(access.Gate, hosts=ALLOWED_HOSTS)
+
+
+@app.get("/health", status_code=204)
+def health():
+    """For the desktop shells while the service starts. Says nothing about the data."""
+    return Response(status_code=204)
+
+
+@app.get("/open")
+def open_window(code: str = ""):
+    return HTMLResponse(access.open_page(code), headers={
+        "Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
+
+
+class AddressIn(BaseModel):
+    url: str
+
+
+@app.post("/api/signed-url")
+def signed_url(body: AddressIn):
+    """For what cannot send a header: downloads, the audio player, previews."""
+    url = access.sign(body.url)
+    if url is None:
+        raise HTTPException(400, "This address cannot be signed")
+    return {"url": url}
+
+
 UI_DIST = pathlib.Path(__file__).resolve().parents[1] / "ui" / "dist"
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 MAX_MEETING_CTX = 5

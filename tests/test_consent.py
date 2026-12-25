@@ -82,7 +82,8 @@ server.desktop_capture = Capture()
 server.pipeline.ready = True
 server.pipeline.asr.engine = object()
 server.pipeline.start_meeting = lambda *a, **k: (started.append(1), 7)[1]
-client = TestClient(server.app, base_url="http://127.0.0.1:8765")
+client = TestClient(server.app, base_url="http://127.0.0.1:8765",
+                    headers={"Authorization": "Bearer " + __import__("app.access").access.token()})
 """
 
     def test_nothing_is_captured_until_the_user_confirms(self):
@@ -209,7 +210,8 @@ from fastapi.testclient import TestClient
 from app import config, consent, db, exporter
 from app.server import app, pipeline
 config.ensure_dirs()
-client = TestClient(app, base_url="http://127.0.0.1:8765")
+client = TestClient(app, base_url="http://127.0.0.1:8765",
+                    headers={"Authorization": "Bearer " + __import__("app.access").access.token()})
 db.insert("speakers", {"name": "A", "embedding": np.array([1.0, 0.0]).tobytes(), "count": 4, "created_at": 1})
 own = config.DATA_DIR / "speakers" / "self.npy"
 np.save(own, np.array([1.0, 0.0, 9.0]))
@@ -250,7 +252,8 @@ def provider(request):
         return httpx.Response(200, json={"content": [{"type": "text", "text": "OK"}]})
     return httpx.Response(200, json={"choices": [{"message": {"content": "OK"}}]})
 pipeline.llm._client = httpx.Client(transport=httpx.MockTransport(provider))
-client = TestClient(app, base_url="http://127.0.0.1:8765")
+client = TestClient(app, base_url="http://127.0.0.1:8765",
+                    headers={"Authorization": "Bearer " + __import__("app.access").access.token()})
 def save(provider_id, base_url=""):
     return client.put("/api/ai/connection", json={"provider": provider_id, "model": "m", "api_key": "fixture-key", "base_url": base_url}).json()
 def ask():
