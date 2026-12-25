@@ -1179,6 +1179,12 @@ def backups_keep_newest():
     return {**db.backup_summary(), "failed": failed}
 
 
+@app.get("/api/export/missing")
+def export_missing():
+    from . import exporter
+    return exporter.missing_files()
+
+
 @app.get("/api/export")
 def export_all(meetings: str = "", voiceprints: int = 0):
     from . import exporter
