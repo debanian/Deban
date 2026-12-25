@@ -61,11 +61,19 @@ def main():
     from app.pipeline import pipeline
     from app.server import app
     import uvicorn
-    # After shutting down, uvicorn raises the signal again. Turn it into an exit,
-    # so that the clean-up below still runs.
-    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     desktop = from_the_shell()
     link_file = config.DATA_DIR / "open-link.txt"
+
+    def remove_link_and_end(signum, _frame):
+        # After shutting down, uvicorn raises the signal again and the default
+        # action ends the process before the clean-up below. Take the link file
+        # away first, then end the same way.
+        link_file.unlink(missing_ok=True)
+        signal.signal(signum, signal.SIG_DFL)
+        signal.raise_signal(signum)
+
+    if not desktop:
+        signal.signal(signal.SIGTERM, remove_link_and_end)
     pipeline.boot()
     log.info("http://127.0.0.1:%s", cfg["port"])
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=cfg["port"], log_level="warning",
