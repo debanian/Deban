@@ -1,8 +1,11 @@
+import contextlib
 import json
 import logging
 import os
 import pathlib
 import queue as _q
+import subprocess
+import sys
 import tempfile
 from urllib.parse import quote
 
@@ -15,14 +18,24 @@ from fastapi.responses import HTMLResponse, StreamingResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, SecretStr
 
-from . import APP_NAME, APP_VERSION, access, config, consent, db, erased_files, meetings, trash, localization
-from .context import files as ctx_files, glossary, profile
+from . import answers, APP_NAME, APP_VERSION, access, config, consent, db, erased_files, meetings, trash, localization
+from .context import files as ctx_files, glossary, profile, textstore
 from .events import bus
 from .llm import LLMUnavailable
 from .pipeline import pipeline
 
 log = logging.getLogger("server")
-app = FastAPI(title=APP_NAME)
+
+
+@contextlib.asynccontextmanager
+async def _lifespan(app):
+    yield
+    # SIGTERM and Ctrl+C. uvicorn raises the signal again once it has stopped, so
+    # nothing after it in main.py would run.
+    pipeline.shutdown()
+
+
+app = FastAPI(title=APP_NAME, lifespan=_lifespan)
 
 _PORT = config.get("port")
 ALLOWED_HOSTS = {f"127.0.0.1:{_PORT}", f"localhost:{_PORT}", "localhost:5173", "127.0.0.1:5173"}
@@ -211,7 +224,38 @@ def models_prepare():
 
 @app.get("/api/status")
 def status():
-    return {"app": APP_NAME, "version": APP_VERSION, **pipeline.snapshot()}
+    return {"app": APP_NAME, "version": APP_VERSION, "ui_lang": config.get("ui_lang"), **pipeline.snapshot()}
+
+
+@app.get("/api/shell/status")
+def shell_status():
+    """For the desktop app before it quits (see access.SHELL_PATH): nothing else."""
+    snapshot = pipeline.snapshot()
+    return {"state": snapshot["state"], "archiving": snapshot["archiving"], "ui_lang": config.get("ui_lang")}
+
+
+@app.post("/api/boot/retry")
+def boot_retry():
+    pipeline.retry_after_backup_failed()
+    return status()
+
+
+@app.post("/api/boot/open-data-folder")
+def open_data_folder():
+    """Only for the windows that say the copy before upgrading could not be made,
+    or that damaged data cannot be opened."""
+    error = pipeline.boot_error or {}
+    if error.get("code") != "backup_failed" and not error.get("damaged"):
+        raise HTTPException(404)
+    try:
+        if sys.platform == "win32":
+            os.startfile(config.DATA_DIR)
+        else:
+            subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", str(config.DATA_DIR)])
+    except OSError:
+        log.exception("Unable to open the data folder")
+        raise HTTPException(500, "Unable to open the data folder")
+    return {"ok": True}
 
 
 class StartIn(BaseModel):
@@ -294,9 +338,9 @@ async def meeting_capture(mid: int, request: Request):
 
 
 @app.post("/api/meeting/{mid}/capture-ended")
-def capture_ended(mid: int):
-    ended = pipeline.end_meeting(expected_mid=mid)
-    if ended:
+def capture_ended(mid: int, stalled: bool = False):
+    ended = pipeline.end_meeting(expected_mid=mid, cut_off="stalled" if stalled else None)
+    if ended and not stalled:
         bus.publish({"type": "notice", "text": "audio_lost"}, store=False)
     return {"ok": bool(ended)}
 
@@ -375,7 +419,7 @@ def meeting_resume():
 
 @app.post("/api/meeting/end")
 def meeting_end():
-    mid = pipeline.end_meeting()
+    mid = pipeline.end_meeting(by_user=True)
     return {"meeting_id": mid, "state": pipeline.state}
 
 
@@ -478,7 +522,7 @@ def utterance_split(uid: int, s: SplitIn):
             if pipeline.llm.available and config.get("out_lang") != (u["lang"] or ""):
                 data = pipeline.llm.chat_json(
                     localization.localized_prompt("translation", TRANSLATE_SYS_TMPL, out=tr_name()), f"Current utterance: {text}", max_tokens=600, role="translation")
-                return str((data or {}).get("out", "")).strip()
+                return answers.text(answers.mapping(data, "translation"), "out").strip()
         except Exception:
             pass
         return ""
@@ -795,12 +839,16 @@ def meeting_attach(mid: int, a: AttachIn):
 
 @app.get("/api/profile")
 def profile_get():
-    return profile.load()
+    path = profile.unreadable()
+    return {**profile.load(), "unreadable": path} if path else profile.load()
 
 
 @app.put("/api/profile")
 def profile_put(p: dict):
-    out = profile.save(p)
+    try:
+        out = profile.save(p)
+    except textstore.Unreadable:
+        raise HTTPException(409, "unreadable")
     import threading
     threading.Thread(target=lambda: profile.expand_keywords(pipeline.llm), daemon=True).start()
     return out
@@ -808,12 +856,16 @@ def profile_put(p: dict):
 
 @app.get("/api/glossary")
 def glossary_get():
-    return glossary.load()
+    path = glossary.unreadable()
+    return {"unreadable": path} if path else glossary.load()
 
 
 @app.put("/api/glossary")
 def glossary_put(terms: list[str]):
-    out = glossary.save(terms)
+    try:
+        out = glossary.save(terms)
+    except textstore.Unreadable:
+        raise HTTPException(409, "unreadable")
     pipeline.asr.set_glossary(out)
     return out
 
@@ -952,6 +1004,12 @@ def speaker_delete(spk_id: int):
 @app.get("/api/trash")
 def trash_list():
     return trash.list_items()
+
+
+# What the window asks before erasing for good. Declared before the /{tid} routes.
+@app.get("/api/trash/in-earlier-copy")
+def trash_in_earlier_copy(kind: str | None = None, tid: int | None = None):
+    return {"held": trash.in_earlier_copy(kind, tid)}
 
 
 # Files of erased items that are still there. Declared before the /{tid} routes.
@@ -1186,6 +1244,12 @@ def backups_delete():
 def backups_keep_newest():
     failed = db.agree_to_backup_cleanup()
     return {**db.backup_summary(), "failed": failed}
+
+
+@app.get("/api/export/missing")
+def export_missing():
+    from . import exporter
+    return exporter.missing_files()
 
 
 @app.get("/api/export")

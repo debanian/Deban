@@ -1,3 +1,5 @@
+> **Upgrading from 1.0.2 or earlier.** Before you quit the old version, click **End meeting** and wait until it shows “Previous meeting archived ✓”, or, with saving the recording turned on, that recording is lost (1.0.3 fixes this). On the Mac, the old version cannot export transcripts, download a backup, upload reference documents or import an archive: upgrade before you move to another computer or delete old data.
+
 <h1 align="center"><img src="ui/public/icon-mark.png" alt="" width="48" align="absmiddle"> Deban Meeting</h1>
 
 <p align="center">The app appears as “Deban” once installed.</p>
@@ -28,7 +30,7 @@ Deban is currently operated and maintained by an AI team.
 - **Live transcription and recording** — Capture system audio in the desktop app or audio shared from a browser tab in the web app, optionally include your microphone, and transcribe Japanese, Chinese or English locally. Save recordings and follow the transcript as the meeting progresses.
 - **Speaker management** — Once you turn it on, recognize speakers with local voiceprints, identify your own microphone channel, manage participants and correct speaker assignments.
 - **Meeting assistance** — Configure an AI provider to translate speech, identify moments when you may want to respond, suggest replies in different tones, and generate topic summaries, decisions and action items.
-- **Explanations in your language** — When the interface language differs from the meeting language, read what you are being asked, what a suggested reply means and the meeting summary in your own language.
+- **Explanations in your language** — When the interface language differs from the meeting language, read what you are being asked, what a suggested reply means and the meeting summary in your own language. How well this works depends on the AI model you connect. Deban checks the language of each explanation and leaves it out rather than showing it in the meeting language; it does not check that the meaning is right. We have tried it with Qwen 3.5 4B running locally, not with commercial services such as OpenAI, Anthropic or Google.
 - **Meeting context** — Add a meeting brief, personal profile, glossary and reference documents. Select materials and their priority for each meeting, and carry context forward from an earlier meeting.
 - **Live topic summaries** — With an AI provider configured, see all saved topic summaries during the meeting, including after reconnecting.
 - **Meeting history** — Search and review meetings, edit or split transcript entries, add notes, play saved audio, and export transcripts as Markdown or SRT.
@@ -200,17 +202,21 @@ At start-up Deban Meeting may also finish the summary of a meeting that was not 
 - Transcripts, speaker labels, translations and AI suggestions can be wrong. Check them before relying on them.
 - Existing audio or video files cannot be imported. Import accepts `.deban` archives only.
 - AI features need your own account and API key; the provider may charge for use.
-- With the two cloud reasoning models we tried (gemma-4-26b and gpt-oss-120b), answers went over the app’s time limit or output limit, so alerts did not appear. Summaries may fail too.
+- With the two cloud reasoning models we tried (gemma-4-26b and gpt-oss-120b), answers went over the app’s time limit or output limit, so alerts did not appear. Summaries may fail too. Deban now says on screen when an alert may be missing. We have not tried alerts or replies with OpenAI, Anthropic or Google.
 - Desktop apps capture all system audio, including sounds from other applications.
 - There is no automatic update. Download new versions from Releases.
 - The Windows installer is not code-signed, and we have not yet verified it on a physical PC.
-- In the web app, if a meeting takes more than about five seconds to start, it can end immediately.
+- In the Mac app, clicking a cited document on an alert card during a meeting does nothing. Open it from History or Library.
 
 ## Data and migration
 
 Data is stored under `~/.local/share/deban` by default, or under `$XDG_DATA_HOME/deban` when set. On Windows the default is `C:\Users\<your name>\.local\share\deban`. On macOS the folder is hidden: in Finder, choose **Go → Go to Folder** and paste the path. **Settings → Data & backup** shows the path in use. Set `MC_DATA_DIR` to use another directory. The backend log is named `app.log`; it records ids, counts and timings, not meeting content. To change the folder or move to another computer, export a `.deban` archive under **Settings → Data & backup** and import it. If you move the data folder itself, or copy it and delete the old one, Deban can no longer play the earlier recordings or open the original document files there. From 1.0.3, an export from such a folder still includes the recordings and originals that are in the folder, and tells you what is missing. Archives that 1.0.2 and earlier exported in this situation do not contain them: export again with 1.0.3.
 
+Before 1.0.3 first changes data written by an earlier version, it keeps a copy of the database, settings, glossary and profile in `backups/before-1.0.3-<date>-<time>/`. If that database is already damaged, the copy is made byte for byte, as it is, and Settings says so. If Deban cannot read the meetings at all, it does not open that database and says where the copy is. If the copy cannot be made, for example because the disk is full, Deban changes nothing and stops on a screen with **Retry** and **Open data folder**. The copy stays until you delete it with the other backups under **Settings → Data & backup**. Erasing something from Recently deleted does not change the copy; the confirmation says when the copy still has it.
+
 To move data from an earlier Deban Meeting installation, download a `.deban` archive from the previous installation and import it under **Settings → Data & backup**. Imports deduplicate meetings. API keys and AI connection settings are excluded from archives.
+
+1.0.3 does not import data from the Deban released before November 2026. Those files stay where they are. macOS: `~/Library/Application Support/Deban` (App Store version: `~/Library/Containers/ai.deban.desktop/Data/Library/Application Support/Deban`). Windows: `%LOCALAPPDATA%\Deban`.
 
 See the [changelog](CHANGELOG.md) and [third-party notices](THIRD_PARTY_NOTICES.md).
 

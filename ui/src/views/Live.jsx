@@ -28,7 +28,7 @@ function fmt(sec) {
 
 const fmtOff = (s) => { const n = Math.max(0, Math.floor(s || 0)); return `${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}` }
 
-export default function Live({ mode, startedAt, meetingId, ctl, utts, topics, ivs, onRenamed, showIv, goHistory, rosterTick, micOn, autoEnd, rosterLocked, suggests, llmOn, aiPending }) {
+export default function Live({ mode, startedAt, meetingId, ctl, utts, topics, ivs, onRenamed, showIv, goHistory, rosterTick, micOn, autoEnd, rosterLocked, suggests, llmOn, llmError, alertMissed, aiPending }) {
   const [askOpen, setAskOpen] = useState(false)
   const [askPosition, setAskPosition] = useState(null)
   const askPanelRef = useRef(null)
@@ -165,7 +165,7 @@ export default function Live({ mode, startedAt, meetingId, ctl, utts, topics, iv
   const [sheet, setSheet] = useState(null)
 
   if (mode === 'idle') {
-    return <Home mode={mode} ctl={ctl} goHistory={goHistory} llmOn={llmOn} aiPending={aiPending} />
+    return <Home mode={mode} ctl={ctl} goHistory={goHistory} llmOn={llmOn} llmError={llmError} aiPending={aiPending} />
   }
   const onReassign = async (u) => {
     const { pickSpeaker } = await import('../components/splitFlow.js')
@@ -187,7 +187,8 @@ export default function Live({ mode, startedAt, meetingId, ctl, utts, topics, iv
 
   return (
     <div className="live">
-      {mode !== 'idle' && !llmOn && !aiPending && <div className="live-notice">{T('localAiOff')}</div>}
+      {mode !== 'idle' && !llmOn && !aiPending && <div className="live-notice">{llmError ? T('aiCheckFailed', llmError) + ' ' : ''}{T('localAiOff')}</div>}
+      {mode !== 'idle' && alertMissed && <div className="live-notice" role="status">{T(alertMissed === 'internal' ? 'alertFailed' : 'alertMissed')}</div>}
       <div className="live-body" ref={bodyRef}>
         <div className="col tr-col" style={{ flex: `${layout.wTr} 1 0%` }}>
           <div className="col-title live-head">

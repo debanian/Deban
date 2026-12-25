@@ -5,6 +5,7 @@ import { api, post } from './api.js'
 import { authFetch, events, onRefused } from './auth.js'
 import { prepareCapture } from './capture.js'
 import { confirmBeforeStart, aiNotice } from './consent.js'
+import { macBridge, openScreenRecordingSettings } from './macShell.js'
 import Live from './views/Live.jsx'
 import History from './views/History.jsx'
 import Library from './views/Library.jsx'
@@ -55,6 +56,60 @@ function IvDock({ children, resetKey }) {
   )
 }
 
+// Said only once the copy has taken a while, so that nobody takes the app for stuck.
+function useSlow(since) {
+  const [slow, setSlow] = useState(false)
+  useEffect(() => {
+    if (since == null) { setSlow(false); return }
+    const t = setTimeout(() => setSlow(true), Math.max(0, since * 1000 + 5000 - Date.now()))
+    return () => clearTimeout(t)
+  }, [since])
+  return slow
+}
+
+// The copy of an earlier version's data is being made. There is nothing to do but wait.
+function CopyingScreen({ since }) {
+  const slow = useSlow(since)
+  return (
+    <div className="startup-error"><div className="fatal-card" data-screen="copying">
+      <div className="fatal-title">Deban</div>
+      {slow && <p className="fatal-msg" role="status">{T('upgradeRunning')}</p>}
+    </div></div>
+  )
+}
+
+// The copy of an earlier version's data could not be made. Nothing has been
+// changed, so there is a way on from here: retry, or go and look at the files.
+function BackupFailedScreen({ error }) {
+  const [now, setNow] = useState(error)
+  const [busy, setBusy] = useState(null)  // when the retry began
+  const [tried, setTried] = useState(false)
+  const slow = useSlow(busy)
+  const retry = async () => {
+    setBusy(Date.now() / 1000)
+    const status = await post('/boot/retry', {})
+    if (status && !status.boot_error) { window.location.reload(); return }
+    if (status) setNow(status.boot_error)
+    setTried(true)
+    setBusy(null)
+  }
+  const size = now.need >= 1e9 ? `${(now.need / 1e9).toFixed(1)} GB` : `${Math.ceil((now.need || 0) / 1e6)} MB`
+  return (
+    <div className="startup-error"><div className="fatal-card" data-fatal="backup_failed">
+      <div className="fatal-title">{T('upgradeFailedTitle')}</div>
+      <p className="fatal-msg">{T('upgradeFailed')}</p>
+      <p className="fatal-msg" role="alert">{now.reason === 'space' ? T('upgradeFailedSpace', size) : T('upgradeFailedCopy')}</p>
+      <div className="fatal-actions">
+        <button className="primary" data-action="retry-copy" disabled={busy != null} onClick={retry}>{T('fatalRetry')}</button>
+        <button className="ghost" data-action="open-data-folder" onClick={() => post('/boot/open-data-folder', {})}>{T('openDataFolder')}</button>
+      </div>
+      {tried && busy == null && <div className="hint warn">{T('upgradeStillFailed')}</div>}
+      {slow && <div className="hint" role="status">{T('upgradeRunning')}</div>}
+      <div className="hint">{T('fatalLogHint')}</div>
+    </div></div>
+  )
+}
+
 export default function App() {
   const [desktopOnboarding, setDesktopOnboarding] = useState(window.__DEBAN_DESKTOP__ === true ? null : false)
   useEffect(() => {
@@ -71,6 +126,8 @@ export default function App() {
   const [view, setView] = useState('live')
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [bootError, setBootError] = useState(null)
+  const [copying, setCopying] = useState(null)  // since when earlier data is being copied
+  const wasCopying = useRef(false)
   const [asrError, setAsrError] = useState('')
   const [starting, setStarting] = useState(false)
   const capture = useRef(null)
@@ -85,6 +142,8 @@ export default function App() {
   const [conn, setConn] = useState('connecting')
   const [mode, setMode] = useState('idle')
   const [llmOn, setLlmOn] = useState(false)
+  const [llmError, setLlmError] = useState('')
+  const [alertMissed, setAlertMissed] = useState('')
   const [ready, setReady] = useState(false)
   const [modelProg, setModelProg] = useState(null)
   useEffect(() => {
@@ -107,6 +166,8 @@ export default function App() {
     setLiveTitle(v)
   }
   const [toast, setToast] = useState('')
+  const [warning, setWarning] = useState(null)  // why the last meeting ended on its own
+  const [archiving, setArchiving] = useState(false)  // an ended meeting is still being worked on
   const [rosterTick, setRosterTick] = useState(0)
   const [histTick, setHistTick] = useState(0)
   const [histOpenId, setHistOpenId] = useState(null)
@@ -144,7 +205,7 @@ export default function App() {
       const ev = JSON.parse(e.data)
       switch (ev.type) {
         case 'fatal':
-          setBootError({ code: ev.code, detail: ev.detail })
+          setBootError({ code: ev.code, detail: ev.detail, reason: ev.reason, need: ev.need, damaged: ev.damaged })
           break
         case 'models':
           setModelProg(ev.total ? { done: ev.done, total: ev.total } : null)
@@ -156,8 +217,16 @@ export default function App() {
           if ('started_at' in ev) setStartedAt(ev.started_at || null)
           if ('title' in ev) setLiveTitle(ev.title || '')
           if ('llm_on' in ev) setLlmOn(ev.llm_on !== false)
+          if ('llm_error' in ev) setLlmError(ev.llm_error || '')
           if ('ai_notice_pending' in ev) setAiPending(!!ev.ai_notice_pending)
           if ('tidying' in ev) setTidying(!!ev.tidying)
+          if ('archiving' in ev) setArchiving(ev.archiving.length > 0)
+          if ('upgrading_since' in ev) {
+            // Everything the page asked for while the copy was made was refused: start over.
+            if (ev.upgrading_since == null && wasCopying.current && !ev.boot_error) window.location.reload()
+            wasCopying.current = ev.upgrading_since != null
+            setCopying(ev.upgrading_since)
+          }
           if ('undeleted' in ev) setUndeleted(ev.undeleted || 0)
           if ('ready' in ev) setReady(ev.ready !== false && !ev.asr_loading)
           if (ev.boot_error) setBootError(ev.boot_error)
@@ -172,18 +241,29 @@ export default function App() {
           if ('roster_locked' in ev) setRosterLocked(!!ev.roster_locked)
           if (ev.mode === 'recording') setView((v) => (v === 'history' ? 'live' : v))
           break
+        case 'meeting_updated':  // translations of a saved summary arrived
+          setHistTick((t) => t + 1)
+          break
         case 'meeting_done':
-          setToast(T('archivedDone'))
-          setTimeout(() => setToast(''), 4000)
+          if (ev.warning) {
+            // A warning that stays, instead of saying it was saved.
+            setWarning((known) => known === 'stalled' ? known : ev.warning)  // the page saw the cause itself
+            setToast('')
+          } else {
+            setToast(T('archivedDone'))
+            setTimeout(() => setToast(''), 4000)
+          }
           setHistTick((t) => t + 1)
           break
         case 'notice':
-          if (ev.text === 'archiving') { setToast(T('archiving')); setTimeout(() => setToast(''), 5000) }
           if (ev.text === 'auto_ended') { setToast(T('autoEnded')); setTimeout(() => setToast(''), 8000) }
           if (ev.text === 'audio_lost') flash(window.__DEBAN_DESKTOP__ === true ? 'desktopAudioLost' : 'captureLost')
           break
         case 'reset':
-          setUtts([]); setIvs([]); setCurrentIv(null); setSuggests({})
+          setUtts([]); setIvs([]); setCurrentIv(null); setSuggests({}); setAlertMissed('')
+          break
+        case 'alert_missed':
+          setAlertMissed(ev.reason || 'error')
           break
         case 'spk_suggest':
           setSuggests((m) => ({ ...m, [ev.spk]: { member: ev.member, name: ev.name } }))
@@ -306,10 +386,13 @@ export default function App() {
         }
         const mid = result.meeting_id
         startMeetingRef.current = mid
-        capture.current = candidate.start(mid, () => {
+        setWarning(null)
+        capture.current = candidate.start(mid, (reason) => {
           capture.current = null
           startMeetingRef.current = null
-          void post(`/meeting/${mid}/capture-ended`, {}, { quiet: true })
+          const stalled = reason === 'stalled'
+          if (stalled) setWarning(reason)  // shown even if the server does not answer
+          void post(`/meeting/${mid}/capture-ended${stalled ? '?stalled=true' : ''}`, {}, { quiet: true })
         })
         setView('live')
       } catch (error) {
@@ -368,13 +451,16 @@ export default function App() {
   const toggleHistList = () => setHistListHidden((h) => { try { localStorage.setItem('mc.histListHidden', h ? '0' : '1') } catch {} return !h })
   const toggleNav = () => setNavHidden((h) => { try { localStorage.setItem('mc.navHidden', h ? '0' : '1') } catch {} return !h })
 
+  if (bootError?.code === 'backup_failed') return <BackupFailedScreen error={bootError} />
+  if (copying != null) return <CopyingScreen since={copying} />
   if (bootError) return (
     <div className="startup-error"><div className="fatal-card">
       <div className="fatal-title">{T('fatalTitle')}</div>
-      <p className="fatal-msg">{T(bootError.code === 'db_too_new' ? 'fatalDbTooNew' : bootError.code === 'db_error' ? 'fatalDbError' : 'fatalGeneric')}</p>
+      <p className="fatal-msg">{T(bootError.damaged ? 'fatalDamaged' : bootError.code === 'db_too_new' ? 'fatalDbTooNew' : bootError.code === 'db_error' ? 'fatalDbError' : 'fatalGeneric')}</p>
       <pre className="fatal-detail">{bootError.detail}</pre>
       <div className="fatal-actions">
         <button className="primary" onClick={() => window.location.reload()}>{T('fatalRetry')}</button>
+        {bootError.damaged && <button className="ghost" data-action="open-data-folder" onClick={() => post('/boot/open-data-folder', {})}>{T('openDataFolder')}</button>}
       </div>
       <div className="hint">{T('fatalLogHint')}</div>
     </div></div>
@@ -439,9 +525,15 @@ export default function App() {
         </header>
         <main className="view">
           {locked && <div className="live-notice" role="alert" data-notice="locked">{T('accessRefused')}</div>}
+          {warning && <div className="live-notice warn" role="alert" data-notice="ended-early" data-reason={warning}>
+            {T(`ended_${warning}`)}
+            {warning !== 'stalled' && macBridge() && <>{' '}<button onClick={() => openScreenRecordingSettings().catch(() => flash('desktopPermissionError'))}>{T('openSystemSettings')}</button></>}
+            {' '}<button className="ghost" onClick={() => setWarning(null)} aria-label={T('close')}><IcX size={13} /></button>
+          </div>}
           {asrError && <div className="live-notice">{T('modelFailed')}
             {' '}<button onClick={async () => { setAsrError(''); await post('/models/prepare', {}) }}>{T('fatalRetry')}</button>
           </div>}
+          {archiving && <div className="live-notice" role="status" data-notice="archiving">{T('archiving')}</div>}
           {tidying && <div className="live-notice" role="status" data-notice="tidying">{T('tidying')}</div>}
           {undeleted > 0 && <div className="live-notice" role="status" data-notice="undeleted">{T('undeletedBanner', undeleted)}</div>}
           {aiPending && <div className="live-notice">{T('aiNoticePending')}
@@ -449,7 +541,7 @@ export default function App() {
           </div>}
           {view === 'live' && (
             <Live aiPending={aiPending} mode={mode} startedAt={startedAt} meetingId={meetingId} ctl={ctl} utts={utts}
-                  rosterTick={rosterTick} micOn={micOn} autoEnd={autoEnd} rosterLocked={rosterLocked} suggests={suggests} llmOn={llmOn}
+                  rosterTick={rosterTick} micOn={micOn} autoEnd={autoEnd} rosterLocked={rosterLocked} suggests={suggests} llmOn={llmOn} llmError={llmError} alertMissed={alertMissed}
                   topics={topics} ivs={ivs} onRenamed={onRenamed}
                   goHistory={(id) => { setHistOpenId(typeof id === 'number' ? id : null); setView('history') }}
                   showIv={(iv) => setCurrentIv(iv)} />

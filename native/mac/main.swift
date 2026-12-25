@@ -71,7 +71,9 @@ func randomSecret() -> String {
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigationDelegate, WKScriptMessageHandlerWithReply {
     private var window: NSWindow!
     private var webview: WKWebView!
+    private let files = FilePanels()
     private var backend: Process?
+    private var quitting: QuitAfterSaving?
     private var capture: NativeAudioCapture?
     private var fifo: URL?
     private var port: UInt16 = 0
@@ -79,6 +81,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     // second shows that what answers on the port is the service started here.
     private let launchCode = randomSecret()
     private let instanceValue = randomSecret()
+    private let statusKey = randomSecret()  // for the question asked before quitting
     private var launchedWithScreenCapture = true
     private var watchingScreenCapture = false
     private var onboardingActive = false
@@ -103,6 +106,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
             config.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "debanPermissions")
             webview = WKWebView(frame: .zero, configuration: config)
             webview.navigationDelegate = self
+            webview.uiDelegate = files
             window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1200, height: 780),
                               styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
             window.title = "Deban"
@@ -159,13 +163,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         env["PYTHONNOUSERSITE"] = "1"
         env["PYTHONDONTWRITEBYTECODE"] = "1"
         env["MC_OPEN_CODE_STDIN"] = "1"
+        quitting = QuitAfterSaving(service: process, environment: &env, statusKey: statusKey)
         process.environment = env
-        let input = Pipe()
-        process.standardInput = input
         try process.run()
         backend = process
-        try input.fileHandleForWriting.write(contentsOf: Data("\(launchCode)\n\(instanceValue)\n".utf8))
-        try input.fileHandleForWriting.close()
+        try quitting?.send([launchCode, instanceValue, statusKey])
     }
 
     private func waitForBackend(attempt: Int) {
@@ -232,13 +234,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         guard let url = navigationAction.request.url else { decisionHandler(.cancel); return }
         if url.scheme == "about" || (url.scheme == "http" && url.host == "127.0.0.1" && url.port == Int(port)) {
-            decisionHandler(.allow)
+            decisionHandler(FilePanels.policy(for: navigationAction))
         } else {
             if navigationAction.navigationType == .linkActivated, ["https", "http", "mailto"].contains(url.scheme ?? "") {
                 NSWorkspace.shared.open(url)
             }
             decisionHandler(.cancel)
         }
+    }
+
+    func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse,
+                 decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
+        decisionHandler(FilePanels.policy(for: navigationResponse))
+    }
+
+    func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
+        download.delegate = files
+    }
+
+    func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
+        download.delegate = files
     }
 
     private func permissionState() -> [String: Any] {
@@ -289,9 +304,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         return true
     }
 
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        quitting?.shouldTerminate(port: port) ?? .terminateNow
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
         capture?.stop()
-        if backend?.isRunning == true { backend?.terminate() }
         if let fifo { try? FileManager.default.removeItem(at: fifo) }
     }
 }

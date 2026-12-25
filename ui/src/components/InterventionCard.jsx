@@ -140,7 +140,7 @@ export default function InterventionCard({ iv, onClose, utts, compact }) {
   const [replyOpen, setReplyOpen] = useState(() => { try { return localStorage.getItem('iv_reply_open') === '1' } catch { return false } })
   const toggleReply = () => setReplyOpen((o) => { try { localStorage.setItem('iv_reply_open', o ? '0' : '1') } catch {} ; return !o })
   useEffect(() => {
-    if (!iv.cancelled || iv.cancelReason === 'error') return
+    if (!iv.cancelled || iv.cancelReason !== 'none') return
     const t = setTimeout(onClose, 2600)
     return () => clearTimeout(t)
   }, [iv.cancelled])
@@ -190,7 +190,7 @@ export default function InterventionCard({ iv, onClose, utts, compact }) {
       <WhyLine iv={{ ...iv, why: p.why }} points={!iv.pending && !iv.cancelled ? p.points : []}
                folded={!iv.pending && !!(iv.explaining || iv.ask_native)} />
       {iv.cancelled ? (
-        <div className={'cancel-msg' + (iv.cancelReason === 'error' ? ' err' : '')}>{iv.cancelReason === 'error' ? T('llmFailMsg') : T('cancelledMsg')}</div>
+        <div className={'cancel-msg' + (iv.cancelReason === 'none' ? '' : ' err')}>{T({ error: 'llmFailMsg', internal: 'cardFailMsg' }[iv.cancelReason] || 'cancelledMsg')}</div>
       ) : (
         <div className={'reply-sec' + (replyOpen ? ' open' : '')}>
           <div className="rs-head" onClick={toggleReply}>

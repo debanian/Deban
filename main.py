@@ -1,3 +1,4 @@
+import logging
 import os
 import signal
 import socket
@@ -5,18 +6,21 @@ import sys
 import threading
 import time
 
-from app import access, config, localization
+from app import access, config, localization, shell, upgrade_backup
 from app.logging_setup import remove_old_logs, setup
 
 
 def from_the_shell():
-    """A desktop shell sends a one-time launch code and a value to answer its
-    health check with, down a pipe: not on the command line or in the
-    environment, where other programs could look, and never in a file."""
+    """A desktop shell sends three values down a pipe: a one-time launch code, a
+    value to answer its health check with, and a key that only reads whether it
+    should ask before quitting. Not on the command line or in the environment,
+    where other programs could look, and never in a file. The pipe then stays
+    open, and what comes next on it is the word to quit."""
     if os.environ.get("MC_OPEN_CODE_STDIN") != "1":
         return False
-    access.add_code(sys.stdin.readline().strip())
-    access.set_instance(sys.stdin.readline().strip())
+    access.add_code(shell.read_line())
+    access.set_instance(shell.read_line())
+    access.set_shell_key(shell.read_line())
     return True
 
 
@@ -46,12 +50,33 @@ def show_link(port, link_file):
 
 def main():
     config.ensure_dirs()
+    # Read before anything waits for the quit word on the same pipe, and before
+    # waiting for the data: the page shown while waiting needs the health value.
+    desktop = from_the_shell()
     from app.instance import InstanceLock
     instance = InstanceLock(config.DATA_DIR)
-    if not instance.acquire():
+    running = []  # the pipeline, once it can be recording
+    if shell.from_app():
+        def quit_now():
+            for pipeline in running:
+                pipeline.shutdown()
+            # What matters is on disk. Closing connections and unloading the speech
+            # libraries would only keep the person waiting.
+            logging.shutdown()
+            os._exit(0)
+
+        shell.when_told_to_quit(quit_now)
+        shell.acquire_when_free(instance)
+    elif not instance.acquire():
         setup().error("Deban is already using this data directory.")
         sys.exit(1)
-    remove_old_logs()  # only with the lock held: no other instance is writing
+    # Before anything changes an earlier version's data, a copy of it is made, and
+    # the logs stay until there is one. Both with the lock held: no other instance
+    # is writing.
+    if upgrade_backup.needed():
+        upgrade_backup.wait()
+    else:
+        remove_old_logs()
     log = setup()
     cfg = config.load()
     with socket.socket() as s:
@@ -61,7 +86,7 @@ def main():
     from app.pipeline import pipeline
     from app.server import app
     import uvicorn
-    desktop = from_the_shell()
+    running.append(pipeline)
     link_file = config.DATA_DIR / "open-link.txt"
 
     def remove_link_and_end(signum, _frame):

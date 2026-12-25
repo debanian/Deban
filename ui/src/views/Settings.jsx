@@ -7,6 +7,7 @@ import InfoTip from '../components/InfoTip.jsx'
 import TrashCard from '../components/TrashCard.jsx'
 import AISettings from '../components/AISettings.jsx'
 import { voiceprintChoice } from '../consent.js'
+import { macBridge, openScreenRecordingSettings } from '../macShell.js'
 import { modal } from '../components/Modal.jsx'
 
 function useSaved() {
@@ -35,17 +36,19 @@ export default function Settings({ mode, llmOn }) {
   const [cfg, setCfg] = useState(null)
   const [prof, setProf] = useState(null)
   const [terms, setTerms] = useState('')
+  const [badGlossary, setBadGlossary] = useState(null)  // path of a file that cannot be read
   const [savedCfg, flashCfg] = useSaved()
   const [savedProf, flashProf] = useSaved()
   const [savedGl, flashGl] = useSaved()
   const [tab, setTab] = useState('general')
   const [version, setVersion] = useState(null)
   const [consent, setConsent] = useState(null)
+  const [permissionError, setPermissionError] = useState(false)
   useEffect(() => {
     api('/settings').then(setCfg)
     api('/consent').then(setConsent)
     api('/profile').then(setProf)
-    api('/glossary').then((g) => setTerms((g || []).join('\n')))
+    api('/glossary').then((g) => g?.unreadable ? setBadGlossary(g.unreadable) : setTerms((g || []).join('\n')))
     api('/status', { quiet: true }).then((status) => setVersion(status?.version || null))
   }, [])
 
@@ -64,10 +67,10 @@ export default function Settings({ mode, llmOn }) {
     if (next) setConsent(next)
   }
   const saveProf = async () => {
-    await put('/profile', prof); flashProf()
+    if (await put('/profile', prof)) flashProf()
   }
   const saveGlossary = async () => {
-    await put('/glossary', terms.split('\n').map((s) => s.trim()).filter(Boolean)); flashGl()
+    if (await put('/glossary', terms.split('\n').map((s) => s.trim()).filter(Boolean))) flashGl()
   }
   const [nameInput, setNameInput] = useState('')
   const addName = () => {
@@ -131,6 +134,11 @@ export default function Settings({ mode, llmOn }) {
           {T('setVoiceprint')}<InfoTip>{T('setVoiceprintHint')}</InfoTip>
         </div>
       </>}
+      {macBridge() && <div className="toggle-row" data-setting="screen-permission">
+        <span>{T('screenPermission')}</span><InfoTip>{T('screenPermissionHint')}</InfoTip>
+        <button onClick={() => { setPermissionError(false); openScreenRecordingSettings().catch(() => setPermissionError(true)) }}>{T('openSystemSettings')}</button>
+      </div>}
+      {permissionError && <div className="hint warn" role="alert">{T('desktopPermissionError')}</div>}
       </Lock>
       </div>
 
@@ -184,6 +192,7 @@ export default function Settings({ mode, llmOn }) {
       <>
       <div className="card set-card">
       <h3>{T('profile')}{(savedProf || savedCfg) && <span className="saved-tip">{T('settingsSaved')}</span>}</h3>
+      {prof.unreadable && <div className="hint warn" role="alert" data-unreadable="profile">{T('unreadableFile', prof.unreadable)}</div>}
       <Lock live={live}>
       <div className="form-row">
         <label>{T('selfName')}</label>
@@ -223,15 +232,16 @@ export default function Settings({ mode, llmOn }) {
                  onBlur={addExp} />
         </div>
       </div>
-      <button className="primary" onClick={saveProf}>{T('save')}</button>
+      <button className="primary" onClick={saveProf} disabled={!!prof.unreadable}>{T('save')}</button>
       </Lock>
       </div>
       <div className="card set-card">
       <h3>{T('glossary')}{savedGl && <span className="saved-tip">{T('settingsSaved')}</span>}</h3>
       <div className="hint">{T('glossaryHint')}</div>
+      {badGlossary && <div className="hint warn" role="alert" data-unreadable="glossary">{T('unreadableFile', badGlossary)}</div>}
       <Lock live={live}>
-      <textarea rows={6} value={terms} onChange={(e) => setTerms(e.target.value)} />
-      <div style={{ marginTop: 10 }}><button className="primary" onClick={saveGlossary}>{T('save')}</button></div>
+      <textarea rows={6} value={terms} disabled={!!badGlossary} onChange={(e) => setTerms(e.target.value)} />
+      <div style={{ marginTop: 10 }}><button className="primary" onClick={saveGlossary} disabled={!!badGlossary}>{T('save')}</button></div>
       </Lock>
       </div>
       </>
@@ -265,10 +275,12 @@ function BackupsCard() {
       <h3>{T('backupsTitle')}</h3>
       <div>{T('backupsAutomatic', info.periodic.count, megabytes(info.periodic.bytes))}</div>
       <div>{T('backupsUpgrade', info.upgrade.count, megabytes(info.upgrade.bytes))}</div>
+      {info.earlier.count > 0 && <div data-earlier-copy>{T('backupsEarlier', megabytes(info.earlier.bytes))}</div>}
+      {info.earlier.damaged && <div className="hint warn" data-earlier-damaged>{T('backupsEarlierDamaged')}</div>}
       <div className="hint" style={{ margin: '6px 0 10px' }}>{T('backupsHint')}</div>
       <div className="form-row">
-        <button className="ghost" data-action="delete-backups" disabled={!info.periodic.count && !info.upgrade.count}
-                onClick={() => run('/backups/delete', T('backupsDeleteConfirm'), T('backupsDelete'))}>{T('backupsDelete')}</button>
+        <button className="ghost" data-action="delete-backups" disabled={!info.periodic.count && !info.upgrade.count && !info.earlier.count}
+                onClick={() => run('/backups/delete', info.earlier.count ? `${T('backupsDeleteConfirm')} ${T('backupsDeleteEarlier')}` : T('backupsDeleteConfirm'), T('backupsDelete'))}>{T('backupsDelete')}</button>
         {!info.cleanup_agreed && info.upgrade.count > keep && (
           <button className="ghost" data-action="keep-newest"
                   onClick={() => run('/backups/keep-newest', T('backupsKeepNewestConfirm', keep), T('backupsDelete'))}>{T('backupsKeepNewest', keep)}</button>
@@ -280,11 +292,22 @@ function BackupsCard() {
   )
 }
 
+function MissingFiles({ missing }) {
+  if (!missing || !(missing.recordings || missing.documents)) return null
+  return (
+    <div className="hint warn">
+      <div>{T('backupMissing', missing.recordings, missing.documents)}</div>
+      {missing.meetings.length > 0 && <div>{T('backupMissingMeetings', missing.meetings.join(' / '))}</div>}
+    </div>
+  )
+}
+
 function DataCard() {
   const [about, setAbout] = useState(null)
   const [vp, setVp] = useState(true)
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState(null)
+  const [lost, setLost] = useState(null)
   useEffect(() => { api('/about').then(setAbout) }, [])
   const downloadArchive = async () => {
     const now = new Date()
@@ -299,6 +322,8 @@ function DataCard() {
     document.body.appendChild(a)
     a.click()
     a.remove()
+    setLost(null)
+    api('/export/missing').then(setLost)
   }
   const doImport = async (file) => {
     if (!file) return
@@ -329,6 +354,7 @@ function DataCard() {
         <button className="primary" onClick={downloadArchive}>{T('exportBtn')}</button>
         <label className="chk"><input type="checkbox" checked={vp} onChange={(e) => setVp(e.target.checked)} /> {T('withVoiceprints')}</label>
       </div>
+      <MissingFiles missing={lost} />
       <div className="form-row">
         <label>{T('importArchive')}</label>
         <input type="file" accept=".deban,.zip" disabled={busy} onChange={(e) => { doImport(e.target.files[0]); e.target.value = '' }} />
@@ -340,8 +366,11 @@ function DataCard() {
             : T('importDone', result.meetings, result.skipped, result.utterances, result.speakers_new, result.contexts_new, result.recordings)}
           {result.voiceprints_skipped ? <div>{T('importVoiceprintsSkipped')}</div> : null}
           {result.errors && result.errors.length ? <div>{result.errors.join(' / ')}</div> : null}
+          {result.archive && <div>{T('importListed', result.archive.meetings, result.archive.recordings, result.archive.contexts)}</div>}
+          {result.mismatch && <div className="hint warn">{T('importMismatch', result.found.meetings, result.found.recordings, result.found.contexts)}</div>}
         </div>
       )}
+      {result && <MissingFiles missing={result.missing} />}
       <div className="hint" style={{ marginTop: 8 }}>{T('dataHint')}</div>
     </div>
   )

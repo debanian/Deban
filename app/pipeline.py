@@ -9,15 +9,15 @@ import time
 
 import numpy as np
 
-from . import config, consent, db, erase, erased_files, explain, localization, meetings
+from . import answers, config, consent, db, erase, erased_files, explain, localization, meetings, native_text, upgrade_backup
 from .asr import ASR, GREETING_RE as _GREETING_RE, STOCK_RE as _STOCK_RE
 from .audio.base import SAMPLE_RATE
 from .context import glossary
 from .engine.rules import RuleEngine
 from .engine.reasoning import ReasoningEngine, alerts_wanted, out_name, tr_name
 from .events import bus
-from .llm import LLM
-from .logging_setup import describe
+from .llm import LLM, LLMUnavailable
+from .logging_setup import describe, remove_old_logs
 from .recorder import Recorder
 from .speakers import SpeakerStore, SELF, SPK_MIN_DUR
 
@@ -31,7 +31,7 @@ ECHO_TEXT_SIM = 0.6
 CONTRIB_THROTTLE_SEC = 10
 CONTRIB_QUIET_SEC = 45
 LANG_NAMES = {"ja": "Japanese", "zh": "Chinese", "en": "English"}
-from .vad import ChannelVAD
+from .vad import ChannelVAD, preload as preload_vad
 
 log = logging.getLogger("pipeline")
 
@@ -98,23 +98,20 @@ REFINE_TOPICS_SYS_TMPL = (
     "Do not include removed IDs. Preserve cited utterance numbers where possible.")
 
 
-def _norm_points(raw, valid_uids):
+def _norm_points(data, valid_uids):
     out = []
-    for p in raw or []:
-        if isinstance(p, dict):
-            text = str(p.get("text", "")).strip()
-            src = str(p.get("src") or "").strip()
-            try:
-                uid = int(str(p.get("uid") or "0").lstrip("#") or 0)
-            except Exception:
-                uid = None
-            item = {"text": text, "uid": uid if uid in valid_uids else None}
-            if src and src != text:
-                item["src"] = src
-            out.append(item)
-        else:
-            text = str(p).strip()
-            out.append({"text": text, "uid": None})
+    for p in answers.entries(data, "points"):
+        p = answers.entry(p, "points[]")
+        text = answers.text(p, "text").strip()
+        src = answers.text(p, "src").strip()
+        try:
+            uid = int(str(p.get("uid") or "0").lstrip("#") or 0)
+        except Exception:
+            uid = None
+        item = {"text": text, "uid": uid if uid in valid_uids else None}
+        if src and src != text:
+            item["src"] = src
+        out.append(item)
     return [p for p in out if p["text"]]
 
 
@@ -162,6 +159,11 @@ class Pipeline:
         self.suggest_votes = {}
         self.suggest_done = set()
         self.archiving_ids = set()
+        self.written = {}  # ended meeting -> set once its recording is written
+        self.recognised = {}  # ended meeting -> set once its last lines are in the database
+        self.quitting = False
+        self._quit_lock = threading.Lock()
+        self._ai_check = None
         self.meeting_terms = []
         self.meeting_rules = []
         self.last_contrib_eval = 0.0
@@ -192,6 +194,7 @@ class Pipeline:
         self.transcribe_q = queue.Queue()
         self.translate_q = queue.Queue()
         self.engine_q = queue.Queue()
+        self.alert_missed_told = set()  # meetings already told that an alert may be missing, and why
         self.capture_seen = None
         self.native_capture_stop = None
         self._model_lock = threading.Lock()
@@ -201,24 +204,71 @@ class Pipeline:
         self.speaker_recognition_ready = False
         self.speaker_recognition_error = ""
         self.boot_error = None
+        self._retry_lock = threading.Lock()
+        self.upgrading_since = None  # while the copy of earlier data is being made
         self.tidying = False  # rewriting the database once; it can take minutes
 
     def boot(self):
-        threading.Thread(target=self.llm.verify_saved, daemon=True).start()
+        self._ai_check = threading.Thread(target=self.llm.verify_saved, daemon=True)
+        self._ai_check.start()
         threading.Thread(target=self._boot_guarded, daemon=True).start()
+
+    def _keep_earlier_data(self):
+        """True once there is a copy; until then nothing is read or changed."""
+        self.upgrading_since = time.time()
+        try:
+            self._pub_state()
+            if not upgrade_backup.attempt():
+                upgrade_backup.report(log)
+                return False
+            # What waited for the copy.
+            config.reload()
+            self.cur_mic = bool(config.get("mic_enabled"))
+            self.speakers.reload()
+            self.speakers._load_self()
+            remove_old_logs()
+            upgrade_backup.report(log)  # after the old logs have gone
+        finally:
+            self.upgrading_since = None
+        self._pub_state()
+        return True
+
+    def retry_after_backup_failed(self):
+        with self._retry_lock:
+            if (self.boot_error or {}).get("code") != "backup_failed":
+                return
+            try:
+                copied = self._keep_earlier_data()
+            except Exception as e:  # copied, and then the data could not be opened
+                self._start_up_failed(e)
+                return
+            if not copied:
+                self.boot_error.update(reason=upgrade_backup.failure.reason, need=upgrade_backup.failure.need)
+                return
+            self.boot_error = None
+            self.boot()
+
+    def _start_up_failed(self, e):
+        log.exception("boot failed")
+        self.boot_error = {"code": db.classify_error(e), "detail": str(e)[:300]}
+        if isinstance(e, upgrade_backup.BackupFailed):
+            self.boot_error.update(reason=e.reason, need=e.need)
+        elif upgrade_backup.data_is_damaged():
+            self.boot_error["damaged"] = True
+        self.asr_loading = False
+        try:
+            self._pub_state()
+            bus.publish({"type": "fatal", **self.boot_error}, store=False)
+        except Exception:
+            pass
 
     def _boot_guarded(self):
         try:
+            if upgrade_backup.waiting and not self._keep_earlier_data():
+                raise upgrade_backup.failure
             self._boot()
         except Exception as e:
-            log.exception("boot failed")
-            self.boot_error = {"code": db.classify_error(e), "detail": str(e)[:300]}
-            self.asr_loading = False
-            try:
-                self._pub_state()
-                bus.publish({"type": "fatal", **self.boot_error}, store=False)
-            except Exception:
-                pass
+            self._start_up_failed(e)
 
     def _clean_up_once(self):
         if not erase.needs_clean_up():
@@ -244,26 +294,30 @@ class Pipeline:
         db.finish_scrub()
         self._pub_state()
 
-    def _boot(self):
-        orphans = []
+    def _close_left_open(self, orphans):
+        """Meetings still marked live: Deban went away in the middle of them."""
         for m in db.query("SELECT id, started_at FROM meetings WHERE status='live'"):
             last = db.query_one(
                 "SELECT MAX(ts) t FROM utterances WHERE meeting_id=?", (m["id"],))
             ended = (last and last["t"]) or m["started_at"]
             n = db.query_one("SELECT COUNT(*) c FROM utterances WHERE meeting_id=?", (m["id"],))["c"]
-            if n == 0:
+            if n == 0 and not db.query_one("SELECT 1 x FROM audio_segments WHERE meeting_id=?", (m["id"],)):
                 links = db.query("SELECT context_id FROM meeting_contexts WHERE meeting_id=?", (m["id"],))
                 db.execute("DELETE FROM meetings WHERE id=?", (m["id"],))
                 erase.forget_meeting(m["id"], {"meeting_contexts": links}, speakers=self.speakers)
                 continue
             title = self._fallback_title(datetime.datetime.fromtimestamp(m["started_at"]), orphan=True)
-            db.execute("""UPDATE meetings SET status='done', ended_at=?, duration=?, title=?
-                          WHERE id=? AND (title='' OR title IS NULL)""",
-                       (ended, ended - m["started_at"], title, m["id"]))
-            db.execute("UPDATE meetings SET status='done', ended_at=? WHERE id=?", (ended, m["id"]))
+            db.execute("UPDATE meetings SET title=? WHERE id=? AND (title='' OR title IS NULL)", (title, m["id"]))
+            # A meeting that had ended has both already; one cut off mid-way has neither.
+            db.execute("""UPDATE meetings SET status='done', ended_at=COALESCE(ended_at, ?), duration=COALESCE(duration, ?)
+                          WHERE id=?""", (ended, ended - m["started_at"], m["id"]))
             orphans.append(m["id"])
             log.info("recovered orphan meeting %s (%d utterances)", m["id"], n)
-        self.speakers.purge_unnamed()
+
+    def _boot(self):
+        orphans = []
+        db.carry_on_if_damaged(lambda: self._close_left_open(orphans))
+        db.carry_on_if_damaged(self.speakers.purge_unnamed)
         try:
             from . import memory as _mem0
             _mem0.backfill_people()
@@ -311,6 +365,7 @@ class Pipeline:
                     self._pub_state()
                     try:
                         self.asr.warmup()
+                        preload_vad()  # still "loading": no meeting can start yet
                     except Exception:
                         self.asr.engine = None
                         self.asr_error = "asr_unavailable"
@@ -333,11 +388,14 @@ class Pipeline:
         threading.Thread(target=run, daemon=True, name="models-prepare").start()
 
     def _recover_orphans(self, mids):
+        if self._ai_check:
+            self._ai_check.join(60)  # asked too early, the connection looks unusable
         if not self.llm.available:
             log.warning("orphan meetings %s: LLM unavailable, skipping summaries", mids)
             return
         for mid in mids:
             self.archiving_ids.add(mid)
+            self._pub_state()
             self.llm.set_meeting_ctx(mid)
             try:
                 last = db.query_one("SELECT id, end_ts FROM topics WHERE meeting_id=? ORDER BY id DESC LIMIT 1", (mid,))
@@ -377,10 +435,12 @@ class Pipeline:
                 title = (db.query_one("SELECT title FROM meetings WHERE id=?", (mid,)) or {}).get("title") or ""
                 bus.publish({"type": "meeting_done", "meeting_id": mid, "title": title}, store=False)
                 log.info("orphan meeting %s: summaries recovered (%d points, %d todos)", mid, len(summary), len(todos))
+                self._translate_summary_later(mid)
             except Exception:
                 log.exception("orphan %s: recovery failed", mid)
             finally:
                 self.archiving_ids.discard(mid)
+                self._pub_state()
                 self.llm.set_meeting_ctx(None)
 
     def disp(self, spk, mid=None):
@@ -416,7 +476,8 @@ class Pipeline:
                 "state": self.state, "meeting_id": self.meeting_id,
                 "ai_notice_pending": self.llm.notice_pending,
                 "ready": self.can_record, "asr_loading": self.asr_loading, "asr_error": self.asr_error,
-                "boot_error": self.boot_error, "llm_on": self.llm.available, "tidying": self.tidying,
+                "boot_error": self.boot_error, "llm_on": self.llm.available, "llm_error": self.llm.check_error,
+                "tidying": self.tidying, "upgrading_since": self.upgrading_since,
                 "undeleted": erased_files.count(),
                 "started_at": self.meeting_started,
                 "title": self.live_title(),
@@ -428,7 +489,7 @@ class Pipeline:
                       participants=None, record=None, unknown=0, translate=None,
                       context_prios=None, prev_meeting_id=None, mic=None):
         with self.lock:
-            if self.state != "idle":
+            if self.state != "idle" or self.quitting:
                 return None
             self.cur_translate = bool(config.get("translate_default")) if translate is None else bool(translate)
             self.cur_mic = bool(config.get("mic_enabled")) if mic is None else bool(mic)
@@ -485,7 +546,7 @@ class Pipeline:
             self.meeting_terms = []
             self.meeting_rules = []
             self.state = "recording"
-            self.capture_seen = time.monotonic()
+            self.capture_seen = None  # a slow start is not audio that stopped coming
             self.vads = {channel: ChannelVAD(channel, self._on_segment, lambda: self.state == "recording")
                          for channel in ("sys", "mic")}
             bus.clear_history()
@@ -499,6 +560,7 @@ class Pipeline:
                 self._native_record_anchor = time.monotonic()
                 self._native_record_offset = 0
                 self._native_record_samples = {"sys": 0, "mic": 0}
+            self.capture_seen = time.monotonic()
         log.info("meeting %s started: participants=%s unknown=%s cap=%s locked=%s",
                  self.meeting_id, participants, unknown, self.cur_max_spk, self.roster_locked)
         self._pub_state()
@@ -532,7 +594,7 @@ class Pipeline:
                 self._native_record_anchor = time.monotonic()
         self._pub_state()
 
-    def end_meeting(self, expected_mid=None):
+    def end_meeting(self, expected_mid=None, by_user=False, cut_off=None):
         with self.lock:
             if self.state == "idle" or not self.meeting_id:
                 return None
@@ -549,9 +611,12 @@ class Pipeline:
             buf, self.topic_buffer = self.topic_buffer, []
             ctx = {"live_since": self.live_since, "started": self.meeting_started,
                    "brief": self.cur_brief, "last_topic": self.last_topic,
-                   "roster": set(self.roster), "cap": self.cur_max_spk}
+                   "roster": set(self.roster), "cap": self.cur_max_spk,
+                   "by_user": by_user, "cut_off": cut_off, "ended": db.now()}
             self.ended_ctx[mid] = ctx
             self.archiving_ids.add(mid)
+            self.written[mid] = threading.Event()
+            self.recognised[mid] = threading.Event()
             self._pause_started = None
             self.meeting_terms = []
             self.meeting_rules = []
@@ -567,30 +632,96 @@ class Pipeline:
         threading.Thread(target=self._archive, args=(mid, buf, snap, ctx, transcription_done), daemon=True).start()
         return mid
 
+    # For recognising the last lines when quitting. Writing a recording has no limit:
+    # until it is on disk it exists nowhere else.
+    QUIT_WAIT_SEC = 120
+
+    def shutdown(self):
+        """Before the process exits. Ends the meeting and returns once every ended
+        meeting's recording and lines are on disk. No AI answer is waited for: a
+        meeting not finished here is summarized at the next start."""
+        with self._quit_lock:
+            if self.quitting:
+                return
+            self.quitting = True
+            self.end_meeting(by_user=True)
+            pending = [(mid, self.ended_ctx.get(mid)) for mid in list(self.archiving_ids)]
+            for mid, _ in pending:
+                if mid in self.written:
+                    self.written[mid].wait()  # the app may stop waiting; this process does not
+            deadline = time.monotonic() + self.QUIT_WAIT_SEC
+            for mid, ctx in pending:
+                try:
+                    if mid not in self.written:
+                        # A summary being recovered at this start: recover it again next time.
+                        db.execute("UPDATE meetings SET status='live' WHERE id=?", (mid,))
+                        continue
+                    self.recognised[mid].wait(max(0, deadline - time.monotonic()))
+                    if ctx:
+                        # Or the next start would call it a meeting that did not end normally.
+                        title = self._fallback_title(datetime.datetime.fromtimestamp(ctx["started"]))
+                        db.execute("UPDATE meetings SET title=? WHERE id=? AND (title='' OR title IS NULL)",
+                                   (title, mid))
+                except Exception:
+                    log.exception("could not finish saving meeting %s before quitting", mid)
+
+    def _write_recording(self, mid, snap, ctx):
+        """The recording's file, then its rows. A database that cannot be read or
+        written costs a row at most, never the file. Returns the meeting's audio path."""
+        earlier, part = None, 0
+        try:
+            earlier = (db.query_one("SELECT audio_path FROM meetings WHERE id=?", (mid,)) or {}).get("audio_path")
+            part = db.query_one("SELECT COUNT(*) c FROM audio_segments WHERE meeting_id=?", (mid,))["c"]
+            if earlier and part == 0:
+                db.insert("audio_segments", {"meeting_id": mid, "path": earlier, "start_off": 0, "duration": None})
+                part = 1
+        except Exception:
+            log.exception("could not look up earlier recordings of meeting %s", mid)
+        try:
+            seg = self.recorder.save_segment(mid, snap, part=part)
+        except Exception:
+            log.exception("could not write the recording of meeting %s", mid)
+            return earlier
+        if not seg:
+            return earlier
+        path, dur = seg
+        try:
+            start_off = max(0.0, (ctx["live_since"] or ctx["started"]) - ctx["started"])
+            db.insert("audio_segments", {"meeting_id": mid, "path": path, "start_off": start_off, "duration": dur})
+        except Exception:
+            log.exception("recording of meeting %s written but not listed", mid)
+        if not earlier:
+            try:
+                db.execute("UPDATE meetings SET audio_path=? WHERE id=?", (path, mid))
+            except Exception:
+                log.exception("recording of meeting %s written but not set", mid)
+        return earlier or path
+
     def _archive(self, mid, buf, snap, ctx, transcription_done):
         self.llm.set_meeting_ctx(mid)
+        warning = None  # why it ended on its own, said instead of "saved"
         try:
+            # The recording first: it is held only in memory, and what follows can
+            # take minutes, fail, or be cut short by quitting.
+            audio_path = self._write_recording(mid, snap, ctx)
+            self.written[mid].set()
+            # Written now: none of the time still to come is part of the meeting.
+            duration = ctx["ended"] - (ctx["live_since"] or ctx["started"])
+            try:
+                duration += (db.query_one("SELECT duration FROM meetings WHERE id=?", (mid,)) or {}).get("duration") or 0
+                db.execute("UPDATE meetings SET ended_at=?, duration=? WHERE id=?", (ctx["ended"], duration, mid))
+            except Exception:
+                log.exception("could not note the end of meeting %s", mid)
             transcription_done.wait()
+            self.recognised[mid].set()
+            if not ctx["by_user"]:
+                heard = db.query_one("SELECT 1 x FROM utterances WHERE meeting_id=? LIMIT 1", (mid,))
+                warning = ctx["cut_off"] if heard or ctx["cut_off"] == "stalled" else "no_speech"
             if self.llm.available and buf:
                 try:
                     self._summarize(mid, buf, brief=ctx["brief"], last_topic=ctx["last_topic"])
                 except Exception:
                     log.exception("final segment summarize failed")
-            m0 = db.query_one("SELECT audio_path FROM meetings WHERE id=?", (mid,)) or {}
-            n_seg = db.query_one("SELECT COUNT(*) c FROM audio_segments WHERE meeting_id=?", (mid,))["c"]
-            if m0.get("audio_path") and n_seg == 0:
-                db.insert("audio_segments", {"meeting_id": mid, "path": m0["audio_path"],
-                                             "start_off": 0, "duration": None})
-                n_seg = 1
-            audio_path = m0.get("audio_path")
-            seg = self.recorder.save_segment(mid, snap, part=n_seg)
-            if seg:
-                path, dur = seg
-                start_off = max(0.0, (ctx["live_since"] or ctx["started"]) - ctx["started"])
-                db.insert("audio_segments", {"meeting_id": mid, "path": path,
-                                             "start_off": start_off, "duration": dur})
-                if not audio_path:
-                    audio_path = path
             cur = db.query_one("SELECT title FROM meetings WHERE id=?", (mid,))
             old_title = (cur or {}).get("title") or ""
             auto = (not old_title) or "未正常结束" in old_title or "正常終了せず" in old_title \
@@ -619,28 +750,32 @@ class Pipeline:
                 self._refine_topics(mid)
             except Exception:
                 log.exception("topic refine failed (keeping live topics)")
-            prev_dur = (db.query_one("SELECT duration FROM meetings WHERE id=?", (mid,)) or {}).get("duration") or 0
-            duration = prev_dur + (db.now() - (ctx["live_since"] or ctx["started"]))
             db.execute("""UPDATE meetings SET status='done', ended_at=?, duration=?,
                           title=?, audio_path=?, language=?, summary=?, todos=?, decisions=? WHERE id=?""",
-                       (db.now(), duration, title, audio_path,
+                       (ctx["ended"], duration, title, audio_path,
                         config.get("src_lang"), db.to_json(summary), db.to_json(todos),
                         db.to_json(decisions), mid))
             with self.lock:
                 idle_now = self.state == "idle"
             if idle_now:
                 self.speakers.purge_unnamed()
-            bus.publish({"type": "meeting_done", "meeting_id": mid, "title": title}, store=False)
+            bus.publish({"type": "meeting_done", "meeting_id": mid, "title": title,
+                         "warning": warning}, store=False)
             log.info("meeting %s archived", mid)
+            self._translate_summary_later(mid)
         except Exception:
             log.exception("archive failed for meeting %s", mid)
             db.execute("""UPDATE meetings SET status='done', ended_at=COALESCE(ended_at, ?)
                           WHERE id=? AND status='live'""", (db.now(), mid))
-            bus.publish({"type": "meeting_done", "meeting_id": mid, "title": ""}, store=False)
+            bus.publish({"type": "meeting_done", "meeting_id": mid, "title": "",
+                         "warning": warning}, store=False)
         finally:
             self.llm.set_meeting_ctx(None)
             self.archiving_ids.discard(mid)
             self.ended_ctx.pop(mid, None)
+            self.written[mid].set()  # also when it failed: there is nothing left to wait for
+            self.recognised[mid].set()
+            self._pub_state()
 
     def bind_speaker(self, src_id: int, dst_id: int):
         if dst_id not in self.bind_backup:
@@ -890,8 +1025,9 @@ class Pipeline:
     def _pub_state(self):
         bus.publish({"type": "state", "mode": self.state, "ready": self.can_record, "asr_loading": self.asr_loading, "asr_error": self.asr_error,
                      "boot_error": self.boot_error, "tidying": self.tidying,
-                     "undeleted": erased_files.count(),
-                     "meeting_id": self.meeting_id, "llm_on": self.llm.available,
+                     "upgrading_since": self.upgrading_since,
+                     "undeleted": erased_files.count(), "archiving": sorted(self.archiving_ids),
+                     "meeting_id": self.meeting_id, "llm_on": self.llm.available, "llm_error": self.llm.check_error,
                      "ai_notice_pending": self.llm.notice_pending,
                      "translate": self.cur_translate, "mic": self.cur_mic,
                      "auto_end": self.cur_auto_end, "roster_locked": self.roster_locked,
@@ -963,11 +1099,13 @@ class Pipeline:
                 '{"terms": [...], "rules": [{"desc": "...", "keywords": ["..."]}]}. '
                 "Use empty arrays when no items are found.",
                 "\n---\n".join(parts)[:6000], max_tokens=1200, role="classifier")
-            terms = [str(t).strip() for t in (data or {}).get("terms", []) if str(t).strip()][:30]
+            data = answers.mapping(data, "terms answer")
+            terms = answers.strings(data, "terms")[:30]
             rules = []
-            for r in (data or {}).get("rules", []):
-                desc = str(r.get("desc", "")).strip()
-                kws = [str(k).strip() for k in r.get("keywords", []) if usable_kw(str(k))][:10]
+            for r in answers.entries(data, "rules"):
+                r = answers.mapping(r, "rules[]")
+                desc = answers.text(r, "desc").strip()
+                kws = [k for k in answers.strings(r, "keywords") if usable_kw(k)][:10]
                 if desc and kws:
                     rules.append({"desc": desc, "keywords": kws})
         except Exception:
@@ -994,7 +1132,7 @@ class Pipeline:
             f"{r['title']}: {_pts_line(json.loads(r['points'] or '[]'), with_uid=True)}" for r in rows)
         data = self.llm.chat_json(localization.localized_prompt("refine", REFINE_TOPICS_SYS_TMPL, out=out_name(), src=self.src_lang_name(self.meeting_id)),
                                   lines, max_tokens=2500, role="summary")
-        groups = (data or {}).get("topics") or []
+        groups = answers.entries(answers.mapping(data, "refined topics"), "topics")
         by_id = {r["id"]: r for r in rows}
         valid_uids = {r["id"] for r in db.query(
             "SELECT id FROM utterances WHERE meeting_id=?", (mid,))}
@@ -1003,8 +1141,8 @@ class Pipeline:
             try:
                 ids = [int(i) for i in (g.get("ids") or [])]
                 ids_ok = [int(i) for i in ids if int(i) in by_id]
-                title = _clean_title(g.get("title", ""), fallback=(by_id[ids_ok[0]]["title"] if ids_ok else ""))
-                points = _norm_points(g.get("points"), valid_uids)
+                title = _clean_title(answers.text(g, "title"), fallback=(by_id[ids_ok[0]]["title"] if ids_ok else ""))
+                points = _norm_points(g, valid_uids)
             except Exception:
                 return
             if not ids or not title or not points:
@@ -1012,7 +1150,7 @@ class Pipeline:
             if any(i not in by_id or i in seen for i in ids):
                 return
             seen.update(ids)
-            clean.append((ids, title, points, str(g.get("title_src") or "").strip()))
+            clean.append((ids, title, points, answers.text(g, "title_src").strip()))
         if not clean or len(seen) < max(1, len(rows) // 3):
             return
         if len(rows) >= 4:
@@ -1065,15 +1203,16 @@ class Pipeline:
         except Exception:
             log.exception("final summary failed")
             return [], [], []
+        data = answers.mapping(data, "summary answer")
         if not data:
             return [], [], []
         valid = {u["id"] for u in utts}
-        def norm(items):
+        names = self.reasoning._names()
+        def norm(field):
             out = []
-            for it in (items or []):
-                if not isinstance(it, dict):
-                    continue
-                text = str(it.get("text", "")).strip()
+            for it in answers.entries(data, field):
+                it = answers.entry(it, field + "[]")
+                text = answers.text(it, "text").strip()
                 if not text:
                     continue
                 try:
@@ -1081,17 +1220,59 @@ class Pipeline:
                 except Exception:
                     uid = None
                 item = {"text": text, "uid": uid if uid in valid else None}
-                src = str(it.get("src") or "").strip()
+                if it.get("bare"):
+                    item["bare"] = True  # kept and shown, but never remembered: see memory
+                src = answers.text(it, "src").strip()
                 if src and src != text:
                     item["src"] = src
-                meaning = str(it.get("native") or "").strip()
-                if native and meaning:
+                meaning = answers.text(it, "native").strip()
+                if native and native_text.written_in(meaning, native, names):
                     item["native"] = meaning[:600]
-                if it.get("owner"):
-                    item["owner"] = str(it.get("owner"))[:30]
+                if owner := answers.text(it, "owner"):
+                    item["owner"] = owner[:30]
                 out.append(item)
             return [x for x in out if x["text"]]
-        return norm(data.get("summary")), norm(data.get("todos")), norm(data.get("decisions"))
+        return norm("summary"), norm("todos"), norm("decisions")
+
+    def _translate_summary_later(self, mid):
+        if explain.native_language() and self.llm.available:
+            threading.Thread(target=self._translate_summary, args=(mid,), daemon=True,
+                             name="summary-translate").start()
+
+    def _translate_summary(self, mid, batch=8):
+        """The meeting is saved and shown first. Points without a usable
+        explanation are then translated a few at a time and added to it."""
+        native = explain.native_language()
+        fields = ("summary", "decisions", "todos")
+        columns = "SELECT summary, decisions, todos FROM meetings WHERE id=?"
+        try:
+            self.llm.set_meeting_ctx(mid)
+            saved = db.query_one(columns, (mid,)) or {}
+            wanted = list(dict.fromkeys(
+                item["text"] for field in fields for item in json.loads(saved.get(field) or "[]")
+                if item.get("text") and not item.get("native")))
+            for start in range(0, len(wanted), batch):
+                texts = wanted[start:start + batch]
+                got = native_text.translate(self.llm, texts, native, self.reasoning._names(), timeout=60.0)
+                meanings = {text: meaning for text, meaning in zip(texts, got) if meaning}
+                row = db.query_one(columns, (mid,))
+                if not row:  # deleted meanwhile
+                    return
+                if not meanings:
+                    continue
+                values = []
+                for field in fields:
+                    items = json.loads(row.get(field) or "[]")
+                    for item in items:
+                        if not item.get("native") and item.get("text") in meanings:
+                            item["native"] = meanings[item["text"]]
+                    values.append(db.to_json(items))
+                db.execute("UPDATE meetings SET summary=?, decisions=?, todos=? WHERE id=?", (*values, mid))
+                bus.publish({"type": "meeting_updated", "meeting_id": mid}, store=False)
+        except Exception as e:
+            log.warning("summary translation failed for meeting %s: %s", mid, describe(e))
+        finally:
+            self.llm.set_meeting_ctx(None)
 
     def _auto_end_loop(self):
         while True:
@@ -1101,7 +1282,7 @@ class Pipeline:
                     continue
                 mid = self.meeting_id
                 if self.capture_seen is not None and time.monotonic() - self.capture_seen > 45:
-                    if self.end_meeting(expected_mid=mid):
+                    if self.end_meeting(expected_mid=mid, cut_off="interrupted"):
                         bus.publish({"type": "notice", "text": "audio_lost"}, store=False)
                     continue
                 mins = float(config.get("auto_end_min") or 0)
@@ -1433,8 +1614,9 @@ class Pipeline:
                     data = self.llm.chat_json(
                         localization.localized_prompt("translation", TRANSLATE_SYS_TMPL, out=tr_name()),
                         f"{gl_part}{ctx}Current utterance: {entry['text']}", max_tokens=900, timeout=20.0, role="translation")
-                    zh = str((data or {}).get("out", "")).strip()
-                    fixed = str((data or {}).get("src", "")).strip()
+                    data = answers.mapping(data, "translation")
+                    zh = answers.text(data, "out").strip()
+                    fixed = answers.text(data, "src").strip()
                     if zh.strip() == entry["text"].strip():
                         zh = ""
                     if entry.get("spk") != SELF and fix_ok(entry["text"], fixed):
@@ -1470,6 +1652,7 @@ class Pipeline:
             self.llm.set_meeting_ctx(mid)
             if not pre and time.time() - t_q > self.ENGINE_STALE_SEC:
                 log.info("stale candidate dropped (lane=%s, queued %.0fs)", why, time.time() - t_q)
+                self._tell_alert_missed(mid)
                 continue
             try:
                 tail = [f"#{e['uid']} {self.disp(e['spk'])}: {e['text']}"
@@ -1488,14 +1671,28 @@ class Pipeline:
                     bus.publish({"type": "intervention_cancel", "uid": uid, "reason": "none"}, store=False)
             except Exception as e:
                 log.error("engine failed (lane=%s): %s", why, describe(e))
-                if pre:
-                    bus.publish({"type": "intervention_cancel", "uid": uid, "reason": "error"}, store=False)
+                # A fault of the program is not to be reported as a slow model.
+                reason = "error" if isinstance(e, LLMUnavailable) else "internal"
+                if pre:  # its card says so itself
+                    bus.publish({"type": "intervention_cancel", "uid": uid, "reason": reason}, store=False)
+                else:
+                    self._tell_alert_missed(mid, reason)
+
+    def _tell_alert_missed(self, mid, reason="error"):
+        """Once per meeting and cause: an alert may be missing."""
+        with self.lock:
+            if mid != self.meeting_id or (mid, reason) in self.alert_missed_told:
+                return
+            self.alert_missed_told.add((mid, reason))
+        bus.publish({"type": "alert_missed", "reason": reason})
 
     def _expand_stances(self, mid, iv_id, uid):
         try:
             replies = self.reasoning.expand_stances(iv_id)
             if replies and mid == self.meeting_id:
-                bus.publish({"type": "intervention_update", "iv_id": iv_id, "uid": uid, "replies": replies})
+                self.reasoning.publish_replies(iv_id, uid)
+            if replies:
+                self.reasoning.complete_meanings(iv_id, uid)
         except Exception as e:
             log.warning("expand stances failed for #%s: %s", iv_id, describe(e))
 
@@ -1538,14 +1735,15 @@ class Pipeline:
                 valid_uids |= {p["uid"] for p in prev_pts if isinstance(p, dict) and p.get("uid")}
                 prev += f"=== Previous topic ===\n{row['title']}: {_pts_line(prev_pts, with_uid=True)}\n\n"
         data = self.llm.chat_json(localization.localized_prompt("summary", SUMMARY_SYS_TMPL, out=out_name(), src=self.src_lang_name(mid)), prev + lines, max_tokens=2500, role="summary")
+        data = answers.mapping(data, "topic")
         if not data:
             return
-        title = _clean_title(data.get("title", ""))
-        title_src = str(data.get("title_src") or "").strip()
+        title = _clean_title(answers.text(data, "title"))
+        title_src = answers.text(data, "title_src").strip()
         if title_src == title:
             title_src = ""
-        points = _norm_points(data.get("points"), valid_uids)
-        merge = bool(data.get("merge_with_prev")) and last_topic
+        points = _norm_points(data, valid_uids)
+        merge = str(data.get("merge_with_prev")).lower() == "true" and last_topic
         if merge:
             tid = last_topic
             db.execute("UPDATE topics SET title=?, title_src=?, points=?, end_ts=? WHERE id=?",
@@ -1565,7 +1763,7 @@ class Pipeline:
             bus.publish({"type": "topic", "topic_id": tid, "merged": bool(merge),
                          "range": f"{s:%H:%M}~{e:%H:%M}", "title": title, "title_src": title_src, "points": points})
         by_uid = {x["uid"]: x for x in buf}
-        for nid in (data.get("noise") or [])[:5]:
+        for nid in answers.listed(data, "noise")[:5]:
             try:
                 nid = int(nid)
                 ent = by_uid.get(nid)
@@ -1583,10 +1781,11 @@ class Pipeline:
             except Exception:
                 continue
         applied = []
-        for f in (data.get("fixes") or []):
+        for f in answers.entries(data, "fixes"):
             try:
+                f = answers.mapping(f, "fixes[]")
                 uid = int(f.get("id"))
-                text = str(f.get("text", "")).strip()
+                text = answers.text(f, "text").strip()
                 ent = by_uid.get(uid)
                 if not ent or ent.get("spk") == SELF or not fix_ok(ent["text"], text):
                     continue

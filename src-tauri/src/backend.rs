@@ -100,7 +100,9 @@ fn log_file_path() -> Result<PathBuf, String> {
         .map(PathBuf::from)
         .or_else(|_| std::env::var("APPDATA").map(PathBuf::from))
         .map_err(|_| "LOCALAPPDATA / APPDATA not set".to_string())?;
-    let dir = base.join("Deban").join("logs");
+    // The folder the launcher already uses. %LOCALAPPDATA%\Deban belongs to the
+    // Deban released before November 2026, which keeps meetings there.
+    let dir = base.join("Deban-Desktop").join("logs");
     fs::create_dir_all(&dir).map_err(|e| format!("create log dir: {e}"))?;
     Ok(dir.join("backend.log"))
 }
@@ -193,6 +195,24 @@ pub fn status_ok(port: u16, instance: &str) -> bool {
     is_ours(&String::from_utf8_lossy(&response), instance)
 }
 
+/// Whether a meeting that has ended is still being worked on, and whether one is running.
+pub fn still_busy(port: u16, key: &str) -> (bool, bool) {
+    let address = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+    let Ok(mut stream) = TcpStream::connect_timeout(&address, Duration::from_millis(400)) else { return (false, false) };
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+    let request = format!(
+        "GET /api/shell/status HTTP/1.0\r\nHost: 127.0.0.1:{port}\r\nAuthorization: Deban-Shell {key}\r\nConnection: close\r\n\r\n"
+    );
+    if stream.write_all(request.as_bytes()).is_err() {
+        return (false, false);
+    }
+    let mut answer = String::new();
+    let _ = stream.read_to_string(&mut answer);
+    let archiving = answer.contains("\"archiving\":[") && !answer.contains("\"archiving\":[]");
+    let meeting = answer.contains("\"state\":\"recording\"") || answer.contains("\"state\":\"paused\"");
+    (archiving, meeting)
+}
+
 pub struct Backend {
     child: Child,
     pub port: u16,
@@ -201,6 +221,8 @@ pub struct Backend {
     // second shows that what answers on the port is the service started here.
     open_code: String,
     instance: String,
+    // The third line: reads only what decides whether to ask before quitting.
+    status_key: String,
 }
 
 impl Backend {
@@ -208,6 +230,7 @@ impl Backend {
         let port = pick_port()?;
         let open_code = random_secret()?;
         let instance = random_secret()?;
+        let status_key = random_secret()?;
         if let Some(parent) = paths.log_path.parent() {
             fs::create_dir_all(parent).ok();
         }
@@ -243,7 +266,10 @@ impl Backend {
             .env("PYTHONNOUSERSITE", "1")
             .env("PYTHONUNBUFFERED", "1")
             .env("PYTHONDONTWRITEBYTECODE", "1")
+            // Three lines go down this pipe at once; it then stays open. The backend is
+            // told to quit over it, and sees it close if this app goes.
             .env("MC_OPEN_CODE_STDIN", "1")
+            .env("MC_PARENT_PIPE", "1")
             .stdin(Stdio::piped())
             .stdout(Stdio::from(log_out))
             .stderr(Stdio::from(log_err));
@@ -268,9 +294,9 @@ impl Backend {
         let mut child = cmd
             .spawn()
             .map_err(|e| format!("spawn {}: {e}", paths.python.display()))?;
-        // Written and then closed: not on the command line, not in a file.
-        let sent = match child.stdin.take() {
-            Some(mut input) => writeln!(input, "{open_code}\n{instance}"),
+        // Not on the command line, not in a file. The pipe stays open: see stop().
+        let sent = match child.stdin.as_mut() {
+            Some(input) => input.write_all(format!("{open_code}\n{instance}\n{status_key}\n").as_bytes()),
             None => Err(std::io::ErrorKind::BrokenPipe.into()),
         };
         if let Err(e) = sent {
@@ -285,7 +311,12 @@ impl Backend {
             log_path: paths.log_path.clone(),
             open_code,
             instance,
+            status_key,
         })
+    }
+
+    pub fn status_key(&self) -> String {
+        self.status_key.clone()
     }
 
     /// The address the window loads once: it exchanges the code for access.
@@ -297,9 +328,16 @@ impl Backend {
         wait_until_ready(self.port, &self.instance, timeout, &mut self.child)
     }
 
+    /// Asks the backend to write what it holds only in memory and exit, and waits
+    /// for it. It is never killed: if this app stops waiting, it finishes alone.
     pub fn stop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        let Some(mut pipe) = self.child.stdin.take() else { return };  // asked already
+        let _ = pipe.write_all(b"quit\n");
+        drop(pipe);
+        let asked = Instant::now();
+        while matches!(self.child.try_wait(), Ok(None)) && asked.elapsed() < Duration::from_secs(300) {
+            std::thread::sleep(Duration::from_millis(100));
+        }
     }
 }
 

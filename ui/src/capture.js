@@ -1,6 +1,11 @@
 import workletUrl from './pcm-processor.js?url&no-inline'
 import { authFetch } from './auth.js'
 
+// A busy computer falls behind, the more so while a meeting is starting. Wait for
+// it, but give up before the server does so itself (45 s without audio).
+const MAX_BACKLOG = 200  // pieces of 0.2 s
+const SEND_TIMEOUT = 30000
+
 export async function prepareCapture() {
   if (!navigator.mediaDevices?.getDisplayMedia || !window.AudioContext || !window.AudioWorkletNode) {
     throw new Error('captureUnsupported')
@@ -66,27 +71,28 @@ export async function prepareCapture() {
     let queued = 0
     let stopping = false
     let flushed
-    const lost = () => {
+    // 'stalled' means the audio could not be delivered; otherwise sharing ended.
+    const lost = (reason) => {
       if (closed || stopping) return
       close()
-      onLost()
+      onLost(reason)
     }
-    display.getTracks().forEach((track) => track.addEventListener('ended', lost, { once: true }))
+    display.getTracks().forEach((track) => track.addEventListener('ended', () => lost(), { once: true }))
     node.port.onmessage = ({ data }) => {
       if (data === 'flushed') { flushed?.(); return }
       if (closed) return
-      if (queued >= 25 && !stopping) { lost(); return }
+      if (queued >= MAX_BACKLOG && !stopping) { lost('stalled'); return }
       queued += 1
       pending = pending.then(async () => {
         if (closed) return
         const response = await authFetch(`/api/meeting/${mid}/capture`, {
           method: 'POST', headers: { 'Content-Type': 'application/octet-stream' },
-          body: data, signal: AbortSignal.timeout(5000),
+          body: data, signal: AbortSignal.timeout(SEND_TIMEOUT),
         })
         if (!response.ok) lost()
-      }).catch(lost).finally(() => { queued -= 1 })
+      }).catch(() => lost('stalled')).finally(() => { queued -= 1 })
     }
-    if (display.getTracks().some((track) => track.readyState === 'ended')) queueMicrotask(lost)
+    if (display.getTracks().some((track) => track.readyState === 'ended')) queueMicrotask(() => lost())
     else node.connect(context.destination)
     return {
       close,
@@ -101,7 +107,7 @@ export async function prepareCapture() {
           node.port.postMessage('flush')
         })
         node.port.onmessage = null
-        const deadline = AbortSignal.timeout(6000)
+        const deadline = AbortSignal.timeout(SEND_TIMEOUT)
         await Promise.race([pending, new Promise((resolve) => deadline.addEventListener('abort', resolve, { once: true }))])
         close()
       },

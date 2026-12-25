@@ -41,7 +41,7 @@ find "$APPROOT/app" -type d -name __pycache__ -prune -exec rm -rf {} +
 [ -f "$APPROOT/main.pyc" ] && ! find "$APPROOT/app" -name '*.py' -print -quit | grep -q .
 cp src-tauri/icons/icon.icns "$APP/Contents/Resources/AppIcon.icns"
 cp native/mac/Info.plist "$APP/Contents/Info.plist"
-swiftc -O -target arm64-apple-macos15.0 native/mac/main.swift native/mac/NativeAudio.swift -o "$APP/Contents/MacOS/Deban"
+swiftc -O -target arm64-apple-macos15.0 native/mac/main.swift native/mac/NativeAudio.swift native/mac/Files.swift native/mac/Quit.swift -o "$APP/Contents/MacOS/Deban"
 # TCC identifies ad-hoc builds by their code hash, which changes on each build.
 # Prefer the same Developer ID identity as the validated desktop build so
 # permissions continue to match across rebuilds. CI can still build ad-hoc.

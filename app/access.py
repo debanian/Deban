@@ -25,6 +25,7 @@ _signing_key = secrets.token_bytes(32)
 _codes = []
 _lock = threading.Lock()
 _instance = ""
+_shell_key = ""
 
 CODE_MIN = 32               # characters; a shorter launch code is refused
 SIGNED_SECONDS = 12 * 3600  # a long meeting's recording stays playable
@@ -33,6 +34,9 @@ SIGNED_SECONDS = 12 * 3600  # a long meeting's recording stays playable
 # token over in exchange for a code, and a health check that says nothing.
 PUBLIC_PATHS = frozenset({"/", "/open", "/health", "/icon-mark.png"})
 PUBLIC_PREFIXES = ("/assets/",)
+# All the desktop app may read with its own key: what decides whether it asks
+# before quitting, and in which language.
+SHELL_PATH = "/api/shell/status"
 # The only addresses that can be signed.
 SIGNABLE = re.compile(r"/api/(audio/\d+|audio_seg/\d+|context/\d+/(view|download)|export|export/\d+\.(md|srt))")
 
@@ -70,6 +74,15 @@ def set_instance(value: str) -> None:
 
 def instance() -> str:
     return _instance
+
+
+def set_shell_key(value: str) -> None:
+    """Unlike the instance value, which anyone can read from the health check, this
+    one is known only to the desktop app, and opens one address for reading."""
+    global _shell_key
+    if len(value) < CODE_MIN:
+        raise ValueError("shell key too short")
+    _shell_key = value
 
 
 def redeem(code: str) -> bool:
@@ -145,6 +158,8 @@ class Gate:
             return None
         scheme, _, value = headers.get("authorization", "").partition(" ")
         if scheme == "Bearer" and _same(value, _token):
+            return None
+        if reading and path == SHELL_PATH and scheme == "Deban-Shell" and _shell_key and _same(value, _shell_key):
             return None
         if reading and _signed(path, scope.get("query_string", b"").decode("latin-1")):
             return None

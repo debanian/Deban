@@ -1,6 +1,7 @@
 import yaml
 
-from .. import config
+from .. import answers, config
+from . import textstore
 
 DEFAULT = {
     "name": "",
@@ -17,23 +18,40 @@ def _path():
     return config.DATA_DIR / "profile.yaml"
 
 
-def load():
+def _read():
+    text = textstore.read(_path())
     try:
-        data = yaml.safe_load(_path().read_text()) or {}
-    except Exception:
-        data = {}
+        data = yaml.safe_load(text or "") or {}
+    except Exception as error:
+        raise textstore.Unreadable(str(_path())) from error
     if not isinstance(data, dict):
-        data = {}
+        raise textstore.Unreadable(str(_path()))
     out = dict(DEFAULT)
     out.update({k: v for k, v in data.items() if k in DEFAULT})
     return out
+
+
+def load():
+    try:
+        return _read()
+    except textstore.Unreadable:
+        return dict(DEFAULT)
+
+
+def unreadable():
+    """The path of the file when it is there and cannot be read, else None."""
+    try:
+        _read()
+    except textstore.Unreadable:
+        return str(_path())
+    return None
 
 
 LIMITS = {"name": 30, "role": 60}
 
 
 def save(data: dict):
-    cur = load()
+    cur = _read()  # a file that cannot be read is not written over
     clean = {}
     for k, v in data.items():
         if k not in DEFAULT:
@@ -44,7 +62,7 @@ def save(data: dict):
             v = [str(x).strip()[:30] for x in v if str(x).strip()]
         clean[k] = v
     cur.update(clean)
-    _path().write_text(yaml.safe_dump(cur, allow_unicode=True, sort_keys=False))
+    textstore.write(_path(), yaml.safe_dump(cur, allow_unicode=True, sort_keys=False))
     return cur
 
 
@@ -106,9 +124,9 @@ def expand_keywords(llm):
     missing = [t for t in terms if t not in ext]
     if not missing:
         return 0
-    data = llm.chat_json(EXPAND_SYS, "\n".join(missing), max_tokens=900, role="classifier") or {}
+    data = answers.mapping(llm.chat_json(EXPAND_SYS, "\n".join(missing), max_tokens=900, role="classifier"), "keywords answer")
     for t in missing:
-        vals = data.get(t) or []
+        vals = answers.strings({"keywords": data.get(t)}, "keywords")  # the term itself is not for the log
         import re as _re
         _cjk = _re.compile(r"[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]")
         def _ok(v):
