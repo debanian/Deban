@@ -51,6 +51,9 @@ CREATE TABLE IF NOT EXISTS utterances (
   translation TEXT DEFAULT '',
   corrected_text TEXT DEFAULT ''
 );
+-- The meeting list counts lines per meeting. Without this it reads every line once
+-- for every meeting, holding the database for minutes with a few hundred of them.
+CREATE INDEX IF NOT EXISTS idx_utterances_meeting ON utterances(meeting_id);
 CREATE TABLE IF NOT EXISTS speakers (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   name TEXT DEFAULT '',

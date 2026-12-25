@@ -26,6 +26,7 @@ const fmtOff = (s) => { const n = Math.max(0, Math.floor(s || 0)); return `${Mat
 
 export default function History({ onRenamed, mode, histTick, openId, onOpened, openIv, onOpenedIv, listHidden }) {
   const [list, setList] = useState([])
+  const [loaded, setLoaded] = useState(false)  // "no meetings" only once that is known
   const [sel, setSel] = useState(null)
   const [detail, setDetail] = useState(null)
   const [q, setQ] = useState('')
@@ -55,7 +56,7 @@ export default function History({ onRenamed, mode, histTick, openId, onOpened, o
   const setDetailSafe = (d) => setDetail(d && !d.error ? d : null)
   const reloadDetail = () => { if (sel) api(`/meeting/${sel}`).then(setDetailSafe) }
   const reload = () => {
-    api('/history').then((l) => setList(l || []))
+    api('/history').then((l) => { setList(l || []); setLoaded(true) })
   }
   useEffect(() => { reload() }, [])
   useEffect(() => { if (openId) { setSel(openId); onOpened && onOpened() } }, [openId])
@@ -298,10 +299,10 @@ export default function History({ onRenamed, mode, histTick, openId, onOpened, o
             </div>
           </div>
         ))}
-        {hits === null && !list.length && <div className="empty">{T('noMeetings')}</div>}
+        {hits === null && !list.length && <div className="empty">{T(loaded ? 'noMeetings' : 'historyLoading')}</div>}
       </div>
       <div className={'hist-detail' + (d ? ' split' : '')}>
-        {!d && (() => {
+        {!d && loaded && (() => {
           const now = new Date()
           const sameDay = (t) => { const x = new Date(t * 1000); return x.toDateString() === now.toDateString() }
           const sameMonth = (t) => { const x = new Date(t * 1000); return x.getFullYear() === now.getFullYear() && x.getMonth() === now.getMonth() }
