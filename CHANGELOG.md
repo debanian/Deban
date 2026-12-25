@@ -41,6 +41,10 @@
 - Text and Markdown files saved as UTF-8, UTF-16 with a byte order mark, Shift_JIS or GB18030 are read the same way on macOS and Windows. A file whose encoding cannot be told is not added; save it as UTF-8. If a file added earlier shows garbled characters, delete it and add it again.
 - Western European, Traditional Chinese and Korean text files that are not UTF-8 are now asked to be saved as UTF-8 first. Very short files can still be read wrongly without a message.
 
+### Known issues
+
+- macOS app: clicking a cited document on an alert card during a meeting still does nothing, because the card asks for a new window. The same citation in History opens inside the app.
+
 ## 1.0.2
 
 - Fix missing topic summary cards during a meeting. The live view now shows all saved topics, including after reconnecting.
