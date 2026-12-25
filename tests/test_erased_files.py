@@ -24,6 +24,7 @@ OTHER_DELETIONS = {
     ("server.py", "context_upload"),          # the upload's temporary file
     ("server.py", "import_archive"),          # the upload's temporary file
     ("speakers.py", "forget_self"),           # speakers/self.npy
+    ("textstore.py", "write"),                # its own temporary file, when the write fails
 }
 
 # A recorded meeting (two parts) and an uploaded document, both in Recently deleted.
