@@ -20,6 +20,7 @@ def connect():
 def fill(con):
     now = time.time()
     con.executescript(db.SCHEMA)
+    con.execute("DROP INDEX idx_utterances_meeting")   # earlier versions did not have it
     con.execute("PRAGMA user_version=2")
     con.execute("INSERT INTO speakers (id, name, created_at) VALUES (1, 'デバン', ?)", (now,))
     for mid, title in ((1, "定例会議"), (2, "採用面接")):
@@ -88,6 +89,24 @@ print(json.dumps({
         # Copied before this version wrote the old default down.
         self.assertNotIn("record_audio", out["settings_before"])
         self.assertTrue(out["settings_after"]["record_audio"])
+
+    def test_the_meeting_index_is_added_after_the_copy_and_the_version_stays(self):
+        out = self.run_app(SEEDED + """
+def indexes(path):
+    con = sqlite3.connect(path)
+    try:
+        return [r[1] for r in con.execute("PRAGMA index_list(utterances)")], con.execute("PRAGMA user_version").fetchone()[0]
+    finally:
+        con.close()
+db.query("SELECT 1 FROM meetings")
+plan = [r["detail"] for r in db.query("EXPLAIN QUERY PLAN SELECT COUNT(*) FROM utterances WHERE meeting_id=?", (1,))]
+print(json.dumps({"now": indexes(data / "database.sqlite"), "copy": indexes(data / "backups" / copies()[0] / "database.sqlite"),
+                  "plan": " ".join(plan)}))
+""")
+        self.assertIn("idx_utterances_meeting", out["now"][0])
+        self.assertNotIn("idx_utterances_meeting", out["copy"][0])
+        self.assertEqual([out["now"][1], out["copy"][1]], [2, 2])
+        self.assertIn("idx_utterances_meeting", out["plan"])
 
     def test_what_is_still_in_the_write_ahead_log_is_copied(self):
         out = self.run_app(OLD + """
