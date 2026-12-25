@@ -3,6 +3,8 @@ import logging
 import os
 import pathlib
 import queue as _q
+import subprocess
+import sys
 import tempfile
 from urllib.parse import quote
 
@@ -195,6 +197,28 @@ def models_prepare():
 @app.get("/api/status")
 def status():
     return {"app": APP_NAME, "version": APP_VERSION, **pipeline.snapshot()}
+
+
+@app.post("/api/boot/retry")
+def boot_retry():
+    pipeline.retry_after_backup_failed()
+    return status()
+
+
+@app.post("/api/boot/open-data-folder")
+def open_data_folder():
+    """Only for the window that says the copy before upgrading could not be made."""
+    if (pipeline.boot_error or {}).get("code") != "backup_failed":
+        raise HTTPException(404)
+    try:
+        if sys.platform == "win32":
+            os.startfile(config.DATA_DIR)
+        else:
+            subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", str(config.DATA_DIR)])
+    except OSError:
+        log.exception("Unable to open the data folder")
+        raise HTTPException(500, "Unable to open the data folder")
+    return {"ok": True}
 
 
 class StartIn(BaseModel):
@@ -943,6 +967,12 @@ def speaker_delete(spk_id: int):
 @app.get("/api/trash")
 def trash_list():
     return trash.list_items()
+
+
+# What the window asks before erasing for good. Declared before the /{tid} routes.
+@app.get("/api/trash/in-earlier-copy")
+def trash_in_earlier_copy(kind: str | None = None, tid: int | None = None):
+    return {"held": trash.in_earlier_copy(kind, tid)}
 
 
 # Files of erased items that are still there. Declared before the /{tid} routes.

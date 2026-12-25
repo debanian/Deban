@@ -5,7 +5,7 @@ import sqlite3
 import threading
 import time
 
-from . import config
+from . import config, upgrade_backup
 from .config import DATA_DIR
 from .logging_setup import describe
 
@@ -210,6 +210,8 @@ def conn():
     global _conn
     with _lock:
         if _conn is None:
+            # Nothing below may change an earlier version's data without a copy.
+            upgrade_backup.require()
             # Settings first: they tell an upgrade from a new installation by
             # whether a database already exists.
             config.load()
@@ -296,6 +298,8 @@ def conn():
 
 
 def classify_error(e):
+    if isinstance(e, upgrade_backup.BackupFailed):
+        return "backup_failed"
     if isinstance(e, DBTooNew):
         return "db_too_new"
     if isinstance(e, sqlite3.Error) or "database" in str(e).lower() or "sqlite" in str(e).lower():
@@ -505,6 +509,7 @@ def backup_summary():
         return {"count": len(paths), "bytes": total}
 
     return {"periodic": size(_periodic_backups()), "upgrade": size(_upgrade_backups()),
+            "earlier": {"count": len(upgrade_backup.kept()), "bytes": upgrade_backup.size()},
             "upgrade_keep": UPGRADE_KEEP, "cleanup_agreed": _cleanup_marker().exists()}
 
 
@@ -536,7 +541,7 @@ def agree_to_backup_cleanup():
 def delete_backups():
     """Every automatic copy, because the user asked. Returns how many could not be removed."""
     with _backup_lock:
-        return _remove([*_periodic_backups(), *_upgrade_backups()])
+        return _remove([*_periodic_backups(), *_upgrade_backups()]) + upgrade_backup.remove()
 
 
 def backup(reason="periodic"):

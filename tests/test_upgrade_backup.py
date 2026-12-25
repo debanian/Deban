@@ -1,0 +1,221 @@
+"""The copy kept before 1.0.3 changes data an earlier version wrote."""
+import pathlib
+import tempfile
+import unittest
+
+from test_data_layer import run
+
+# Data as an earlier version left it: its tables are today's without the columns
+# added since, so the first open by this version alters them.
+OLD = """
+import json, sqlite3, time
+from app import config, db, upgrade_backup
+data = config.DATA_DIR
+def connect():
+    con = sqlite3.connect(data / "database.sqlite")
+    con.execute("PRAGMA journal_mode=WAL")
+    return con
+def fill(con):
+    now = time.time()
+    con.executescript(db.SCHEMA)
+    con.execute("PRAGMA user_version=2")
+    con.execute("INSERT INTO speakers (id, name, created_at) VALUES (1, 'デバン', ?)", (now,))
+    for mid, title in ((1, "定例会議"), (2, "採用面接")):
+        con.execute("INSERT INTO meetings (id, title, started_at, created_at, status) VALUES (?,?,?,?,'done')",
+                    (mid, title, now - 600, now))
+        con.execute("INSERT INTO utterances (meeting_id, speaker_id, start_time, ts, text) VALUES (?,1,1.0,?,?)",
+                    (mid, now, title + "の発言"))
+    con.commit()
+(data / "config.json").write_text('{"src_lang": "ja", "ui_lang": "zh"}', encoding="utf-8")
+(data / "glossary.txt").write_text("デバン\\n", encoding="utf-8")
+
+def columns(path, table="interventions"):
+    con = sqlite3.connect(path)
+    try:
+        return [r[1] for r in con.execute(f"PRAGMA table_info({table})")]
+    finally:
+        con.close()
+
+def said(path):
+    con = sqlite3.connect(path)
+    try:
+        return con.execute("SELECT m.title, u.text FROM meetings m JOIN utterances u ON u.meeting_id = m.id "
+                           "ORDER BY m.id").fetchall()
+    finally:
+        con.close()
+
+def copies():
+    return sorted(p.name for p in (data / "backups").glob("before-1.0.3-*"))
+"""
+
+SEEDED = OLD + """
+con = connect(); fill(con); con.close()
+"""
+
+# The disk is full until `full` is cleared.
+FULL_DISK = """
+import shutil, types
+real_usage, full = shutil.disk_usage, [True]
+shutil.disk_usage = lambda p: types.SimpleNamespace(free=0) if full else real_usage(p)
+"""
+
+
+class UpgradeBackupTests(unittest.TestCase):
+    def run_app(self, code):
+        with tempfile.TemporaryDirectory() as data_dir:
+            return run(code, pathlib.Path(data_dir))
+
+    def test_the_copy_is_made_before_anything_is_changed(self):
+        out = self.run_app(SEEDED + """
+before = said(data / "database.sqlite")
+upgrade_backup.attempt()             # as the start-up does
+db.query("SELECT 1 FROM meetings")   # the first open migrates
+folder = data / "backups" / copies()[0]
+print(json.dumps({
+    "count": len(copies()), "files": sorted(p.name for p in folder.iterdir()),
+    "old_shape": "ask_native" not in columns(folder / "database.sqlite"),
+    "migrated": "ask_native" in columns(data / "database.sqlite"),
+    "same": said(folder / "database.sqlite") == before and len(before) == 2,
+    "settings_before": json.loads((folder / "config.json").read_text(encoding="utf-8")),
+    "settings_after": json.loads((data / "config.json").read_text(encoding="utf-8")),
+}))
+""")
+        self.assertEqual(out["count"], 1)
+        self.assertEqual(out["files"], ["config.json", "database.sqlite", "glossary.txt"])
+        self.assertTrue(out["old_shape"] and out["migrated"] and out["same"])
+        # Copied before this version wrote the old default down.
+        self.assertNotIn("record_audio", out["settings_before"])
+        self.assertTrue(out["settings_after"]["record_audio"])
+
+    def test_what_is_still_in_the_write_ahead_log_is_copied(self):
+        out = self.run_app(OLD + """
+con = connect()
+con.execute("PRAGMA wal_autocheckpoint=0")
+fill(con)   # left open: nothing has reached the database file itself
+log_size = (data / "database.sqlite-wal").stat().st_size
+upgrade_backup.attempt()
+folder = data / "backups" / copies()[0]
+print(json.dumps({"log": log_size > 0, "said": said(folder / "database.sqlite")}))
+""")
+        self.assertTrue(out["log"])
+        self.assertEqual([title for title, _ in out["said"]], ["定例会議", "採用面接"])
+
+    def test_one_copy_only_and_none_for_a_new_installation(self):
+        with tempfile.TemporaryDirectory() as data_dir:
+            fresh = """
+import json
+from app import config, db
+db.query("SELECT 1 FROM meetings")
+print(json.dumps(sorted(p.name for p in (config.DATA_DIR / "backups").glob("*"))))
+"""
+            for _ in range(2):
+                self.assertEqual(run(fresh, pathlib.Path(data_dir)), [])
+        with tempfile.TemporaryDirectory() as data_dir:
+            run(SEEDED + "db.query('SELECT 1 FROM meetings'); print('{}')", pathlib.Path(data_dir))
+            again = run("""
+import json
+from app import config, db
+db.query("SELECT 1 FROM meetings")
+print(json.dumps(len(list((config.DATA_DIR / "backups").glob("before-1.0.3-*")))))
+""", pathlib.Path(data_dir))
+            self.assertEqual(again, 1)
+
+    def test_a_failed_copy_changes_nothing_and_can_be_retried(self):
+        out = self.run_app(FULL_DISK + SEEDED + """
+import subprocess
+opened = []
+def keep_still():
+    return {p.name: p.read_bytes() for p in data.iterdir() if p.is_file()}
+before = keep_still()
+upgrade_backup.attempt()
+from fastapi.testclient import TestClient
+from app.server import app, pipeline
+client = TestClient(app, base_url="http://127.0.0.1:8765")
+started = []
+pipeline.boot = lambda: started.append(1)
+pipeline._boot_guarded()
+error = client.get("/api/status").json()["boot_error"]
+still = client.post("/api/boot/retry").json()["boot_error"]
+subprocess.Popen = lambda args, **kw: opened.append(args)
+import os
+os.startfile = opened.append
+shown = client.post("/api/boot/open-data-folder").status_code
+unchanged = keep_still() == before
+left = sorted(p.name for p in (data / "backups").glob("*"))
+full.clear()
+retried = client.post("/api/boot/retry").json()["boot_error"]
+print(json.dumps({
+    "error": error, "still": still["code"], "shown": shown, "opened": len(opened), "unchanged": unchanged,
+    "left": left, "retried": retried, "started": len(started), "count": len(copies()),
+    "known": list(pipeline.speakers.names.values()),
+    "after": client.post("/api/boot/open-data-folder").status_code,
+}))
+""")
+        self.assertEqual([out["error"]["code"], out["error"]["reason"]], ["backup_failed", "space"])
+        self.assertGreater(out["error"]["need"], 100 * 1024 * 1024)
+        self.assertEqual(out["still"], "backup_failed")
+        self.assertEqual([out["shown"], out["opened"], out["after"]], [200, 1, 404])
+        self.assertTrue(out["unchanged"])   # database, settings: byte for byte; nothing new beside them
+        self.assertEqual(out["left"], [])
+        self.assertIsNone(out["retried"])
+        self.assertEqual([out["started"], out["count"], out["known"]], [1, 1, ["デバン"]])
+
+    def test_the_start_up_keeps_old_logs_when_the_copy_fails(self):
+        out = self.run_app(FULL_DISK + SEEDED + """
+import main, uvicorn
+(data / "app.log").write_text("earlier line\\n", encoding="utf-8")
+before = (data / "database.sqlite").read_bytes()
+uvicorn.run = lambda *a, **kw: None
+import socket
+socket.socket.connect_ex = lambda self, address: 1
+main.main()
+log = (data / "app.log").read_text(encoding="utf-8")
+print(json.dumps({"kept": log.startswith("earlier line"), "said": "could not keep a copy" in log,
+                  "marker": (data / "logs-cleared").exists(),
+                  "defaults": (data / "defaults.json").exists(),
+                  "unchanged": (data / "database.sqlite").read_bytes() == before}))
+""")
+        self.assertEqual(out, {"kept": True, "said": True, "marker": False, "defaults": False, "unchanged": True})
+
+    def test_a_database_that_cannot_be_read_is_left_as_it_is(self):
+        out = self.run_app(OLD + """
+(data / "database.sqlite").write_bytes(b"not a database at all " * 500)
+ok = upgrade_backup.attempt()
+print(json.dumps({"ok": ok, "reason": upgrade_backup.failure.reason,
+                  "unchanged": (data / "database.sqlite").read_bytes() == b"not a database at all " * 500,
+                  "left": sorted(p.name for p in (data / "backups").glob("*"))}))
+""")
+        self.assertEqual(out, {"ok": False, "reason": "check", "unchanged": True, "left": []})
+
+    def test_it_stays_until_the_user_deletes_it_and_erasing_says_so(self):
+        out = self.run_app(SEEDED + """
+from fastapi.testclient import TestClient
+from app.server import app
+from app import trash
+client = TestClient(app, base_url="http://127.0.0.1:8765")
+held = lambda query="": client.get("/api/trash/in-earlier-copy?" + query).json()["held"]
+client.get("/api/backups")
+db.query("SELECT 1 FROM meetings")
+later = db.insert("meetings", {"title": "after", "started_at": time.time(), "created_at": time.time(), "status": "done"})
+trash.trash_meeting(later)
+new_only = held("kind=meeting")
+trash.trash_meeting(1)
+tid = {r["ref_id"]: r["id"] for r in client.get("/api/trash").json()}
+answers = [held(f"tid={tid[1]}"), held(f"tid={tid[later]}"), held("kind=meeting"), held("kind=context")]
+client.post("/api/backups/keep-newest")
+summary = client.get("/api/backups").json()["earlier"]
+after = client.post("/api/backups/delete").json()
+print(json.dumps({"new_only": new_only, "answers": answers, "summary": summary,
+                  "after": after["earlier"], "failed": after["failed"], "left": copies(),
+                  "held_after": held(f"tid={tid[1]}")}))
+""")
+        self.assertFalse(out["new_only"])
+        self.assertEqual(out["answers"], [True, False, True, False])
+        self.assertEqual(out["summary"]["count"], 1)
+        self.assertGreater(out["summary"]["bytes"], 0)
+        self.assertEqual([out["after"], out["failed"], out["left"]], [{"count": 0, "bytes": 0}, 0, []])
+        self.assertFalse(out["held_after"])
+
+
+if __name__ == "__main__":
+    unittest.main()
