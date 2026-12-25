@@ -186,7 +186,7 @@ export default function Live({ mode, startedAt, meetingId, ctl, utts, topics, iv
   return (
     <div className="live">
       {mode !== 'idle' && !llmOn && !aiPending && <div className="live-notice">{llmError ? T('aiCheckFailed', llmError) + ' ' : ''}{T('localAiOff')}</div>}
-      {mode !== 'idle' && alertMissed && <div className="live-notice" role="status">{T('alertMissed')}</div>}
+      {mode !== 'idle' && alertMissed && <div className="live-notice" role="status">{T(alertMissed === 'internal' ? 'alertFailed' : 'alertMissed')}</div>}
       <div className="live-body" ref={bodyRef}>
         <div className="col tr-col" style={{ flex: `${layout.wTr} 1 0%` }}>
           <div className="col-title live-head">

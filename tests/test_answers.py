@@ -1,0 +1,180 @@
+"""Every field the program reads from a model's answer, given in every wrong shape.
+
+The provider is a stub.
+"""
+import pathlib
+import tempfile
+import unittest
+
+from test_data_layer import run
+
+PRELUDE = """
+import json, logging, threading, time
+import httpx
+from app import answers, config, consent, db
+from app.events import bus
+from app.pipeline import pipeline
+from app.llm import _connection, LLMUnavailable
+from app.logging_setup import OWN_LOGGERS
+
+MISSING = object()
+SHAPES = {"missing": MISSING, "null": None, "number": 5, "text": "abc", "list": ["M1", 3, None, "#1", {"a": "b"}],
+          "object": {"1": "x"}, "empty text": "", "empty list": [], "empty object": {}, "flag": True}
+ALERT = {"type": "RESPOND", "confidence": 0.95, "urgency": "high", "by": "A", "question": "q", "question_src": "q",
+         "context_points": ["c"], "context_points_src": ["c"], "stance": "neutral", "situation": "question", "reply_guide": "g",
+         "reply_guide_src": "g", "reply_src": "確認します。", "reply_out": "o", "why": "w", "why_src": "w",
+         "sources": {"materials": [], "utterances": [1]}}
+answer = {}
+
+def provider(request):
+    return httpx.Response(200, json={"choices": [{"message": {"content": json.dumps(answer["content"], ensure_ascii=False)}}]})
+
+consent.acknowledge_ai("openai")
+config.update({"my_names": ["デバン"], "src_lang": "ja", "ui_lang": "ja"})
+pipeline.llm._client = httpx.Client(transport=httpx.MockTransport(provider))
+pipeline.llm.connection = _connection({"provider": "openai", "model": "m", "api_key": "fixture-key"})
+pipeline.llm._valid = True
+mid = db.insert("meetings", {"started_at": 1, "created_at": 1})
+pipeline.meeting_id, pipeline.state = mid, "recording"
+uid = db.insert("utterances", {"meeting_id": mid, "speaker_id": 0, "start_time": 1, "ts": 1, "text": "デバンさん"})
+
+def shaped(fields, name, value):
+    out = {k: v for k, v in fields.items() if k != name}
+    if value is not MISSING:
+        out[name] = value
+    return out
+
+def alert(content, lane="name"):
+    answer["content"] = content
+    pipeline.reasoning.reset_meeting()
+    return pipeline.reasoning.evaluate(mid, uid, "デバンさん、いつですか", 0, [], [], lane=lane)
+
+def shown(ev):
+    row = db.query_one("SELECT * FROM interventions WHERE id=?", (ev["iv_id"],))
+    return json.dumps([row[k] for k in row], ensure_ascii=False) + json.dumps(ev, ensure_ascii=False)
+"""
+
+
+class Case(unittest.TestCase):
+    def run_app(self, code):
+        with tempfile.TemporaryDirectory() as data_dir:
+            return run(PRELUDE + code, pathlib.Path(data_dir))
+
+
+class AlertFieldTests(Case):
+    def test_a_wrong_field_is_left_out_and_the_card_still_comes(self):
+        out = self.run_app("""
+bad = []
+cases = [(None, name) for name in ALERT] + [("sources", "materials"), ("sources", "utterances")]
+for parent, name in cases:
+    for lane in ("name", "question+keyword"):
+        for shape, value in SHAPES.items():
+            content = shaped(ALERT, name, value) if parent is None else {**ALERT, parent: shaped(ALERT[parent], name, value)}
+            label = f"{lane} {name} {shape}"
+            try:
+                ev = alert(content, lane)
+            except Exception as error:
+                bad.append(f"{label}: {type(error).__name__}")
+                continue
+            # "NONE" is the only way an answer says no, and no shape here says it.
+            if not ev:
+                bad.append(f"{label}: no card")
+            elif any(mark in shown(ev) for mark in ("['", "{'", "[object")):
+                bad.append(f"{label}: a list or object reached the card")
+print(json.dumps(bad))
+""")
+        self.assertEqual(out, [])
+
+    def test_what_still_counts_as_no_answer_and_as_no(self):
+        out = self.run_app("""
+def outcome(content, lane="question+keyword"):
+    try:
+        ev = alert(content, lane)
+    except LLMUnavailable:
+        return "failed"
+    return ev["kind"] if ev else "none"
+bare = {"confidence": 0.9, "why": "w"}
+print(json.dumps({"no": outcome({**ALERT, "type": "NONE"}), "lower case no": outcome({**ALERT, "type": "none"}),
+                  "nothing but remarks": outcome(bare), "no type, a question": outcome({**bare, "question": "q"}),
+                  "no type, low confidence": outcome({"question": "q", "confidence": 0.01}),
+                  "unreadable confidence": outcome({**ALERT, "type": "CONSIDER", "confidence": "normal"})}))
+""")
+        self.assertEqual(out, {"no": "none", "lower case no": "none", "nothing but remarks": "failed",
+                               "no type, a question": "CONSIDER", "no type, low confidence": "CONSIDER",
+                               "unreadable confidence": "CONSIDER"})
+
+    def test_one_bad_entry_costs_only_itself(self):
+        out = self.run_app("""
+ev = alert({**ALERT, "context_points": ["a", 3, "b", None, {"x": 1}], "sources": {"materials": "M1", "utterances": ["x", uid, 9999]}})
+print(json.dumps([ev["context"], [u["uid"] for u in ev["sources"]["utterances"]] if isinstance(ev["sources"], dict) else
+                  [u["uid"] for u in json.loads(ev["sources"])["utterances"]]]))
+""")
+        self.assertEqual(out, [["a", "b"], [1]])
+
+    def test_the_other_attitudes(self):
+        out = self.run_app("""
+bad = []
+for shape, value in SHAPES.items():
+    for name in ("positive", None):
+        ev = alert(ALERT)
+        good = {"guide": "g", "src": "はい。"}
+        answer["content"] = {"positive": value, "negative": good} if name else {"positive": {**good, "guide": value}, "negative": good}
+        if value is MISSING:
+            answer["content"] = {"negative": good}
+        try:
+            replies = pipeline.reasoning.expand_stances(ev["iv_id"])
+            if "negative" not in replies:
+                bad.append(f"{name} {shape}: the good one was lost")
+        except Exception as error:
+            bad.append(f"{name} {shape}: {type(error).__name__}")
+print(json.dumps(bad))
+""")
+        self.assertEqual(out, [])
+
+
+class LogTests(Case):
+    def test_the_log_names_the_field_and_the_type_only(self):
+        out = self.run_app("""
+lines = []
+class Keep(logging.Handler):
+    def emit(self, record):
+        lines.append(record.getMessage())
+answers.log.addHandler(Keep())
+answers.log.setLevel(logging.INFO)
+answers.text({"why": {"SECRET": "SECRET"}}, "why")
+answers.strings({"context_points": ["SECRET", 7]}, "context_points")
+answers.number({"confidence": "SECRET"}, "confidence")
+answers.text({}, "why_src")
+print(json.dumps([lines, "answers" in OWN_LOGGERS]))
+""")
+        self.assertEqual(out, [["AI answer: why of type dict left out", "AI answer: context_points[] of type int left out",
+                                "AI answer: confidence of type str left out"], True])
+
+
+class FaultTests(Case):
+    def test_a_fault_of_the_program_is_not_called_a_slow_model(self):
+        out = self.run_app("""
+sent = []
+publish = bus.publish
+def record(event, store=True):
+    sent.append(event)
+    publish(event, store)
+bus.publish = record
+def broken(*a, **k):
+    raise TypeError("x")
+pipeline.reasoning.evaluate = broken
+threading.Thread(target=pipeline._engine_worker, daemon=True).start()
+for lane in ("name", "question+keyword", "question+keyword"):
+    pipeline.engine_q.put((mid, uid, "t", 0, lane, time.time()))
+for _ in range(500):
+    if len(sent) >= 2 and pipeline.engine_q.empty():
+        break
+    time.sleep(0.01)
+time.sleep(0.2)
+print(json.dumps([[e["type"], e["reason"]] for e in sent if e["type"] in ("intervention_cancel", "alert_missed")]))
+""")
+        self.assertEqual(out, [["intervention_cancel", "internal"], ["alert_missed", "internal"]])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -192,7 +192,7 @@ class Pipeline:
         self.transcribe_q = queue.Queue()
         self.translate_q = queue.Queue()
         self.engine_q = queue.Queue()
-        self.alert_missed_told = None  # the meeting already told that an alert may be missing
+        self.alert_missed_told = set()  # meetings already told that an alert may be missing, and why
         self.capture_seen = None
         self.native_capture_stop = None
         self._model_lock = threading.Lock()
@@ -1534,18 +1534,20 @@ class Pipeline:
                     bus.publish({"type": "intervention_cancel", "uid": uid, "reason": "none"}, store=False)
             except Exception as e:
                 log.error("engine failed (lane=%s): %s", why, describe(e))
+                # A fault of the program is not to be reported as a slow model.
+                reason = "error" if isinstance(e, LLMUnavailable) else "internal"
                 if pre:  # its card says so itself
-                    bus.publish({"type": "intervention_cancel", "uid": uid, "reason": "error"}, store=False)
-                elif isinstance(e, LLMUnavailable):
-                    self._tell_alert_missed(mid)
+                    bus.publish({"type": "intervention_cancel", "uid": uid, "reason": reason}, store=False)
+                else:
+                    self._tell_alert_missed(mid, reason)
 
-    def _tell_alert_missed(self, mid):
-        """Once per meeting: an alert may be missing because the model did not answer."""
+    def _tell_alert_missed(self, mid, reason="error"):
+        """Once per meeting and cause: an alert may be missing."""
         with self.lock:
-            if mid != self.meeting_id or self.alert_missed_told == mid:
+            if mid != self.meeting_id or (mid, reason) in self.alert_missed_told:
                 return
-            self.alert_missed_told = mid
-        bus.publish({"type": "alert_missed"})
+            self.alert_missed_told.add((mid, reason))
+        bus.publish({"type": "alert_missed", "reason": reason})
 
     def _expand_stances(self, mid, iv_id, uid):
         try:
