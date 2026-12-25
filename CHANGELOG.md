@@ -23,6 +23,9 @@
 - When every alert type is turned off, nothing is sent to the AI provider to judge alerts.
 - Telemetry of the bundled Hugging Face library is turned off.
 - A meeting that ends on its own without a single line of speech is no longer reported as saved. A warning to check system permissions and audio devices stays on screen; the macOS app adds a button that opens the Screen & System Audio Recording settings, also found in Settings.
+- Quitting Deban during a meeting keeps it. Deban ends the meeting and writes the recording and the last lines before it exits, on ⌘Q, the menu and the tray; summaries not finished are made the next time it opens. The same happens when the app is force quit: its background service notices and saves before it exits. On Windows, saving on quit and after a forced end has not been checked on a physical computer; the macOS Force Quit window, logging out and shutting down have not been tested.
+- A forced end of the app no longer leaves its background service holding your data, which kept Deban from opening again.
+- While an ended meeting is still being processed, a note stays on screen, and quitting asks first.
 - When a meeting ends, its recording is now written first. Before, it was written only after part of the summary had come back from the AI provider, so quitting while a slow model was still working lost the whole recording.
 - A web meeting no longer ends when the computer is busy for more than five seconds: the page keeps the audio and waits about 30 seconds. If it has to give up, or desktop audio capture stops, the reason stays on screen instead of “Previous meeting archived”.
 - The first meeting after installing or starting Deban no longer waits for the speech detector to load, which in the web app could end that meeting right away. It now loads while the speech model is being prepared.

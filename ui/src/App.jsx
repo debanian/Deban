@@ -164,6 +164,7 @@ export default function App() {
   }
   const [toast, setToast] = useState('')
   const [warning, setWarning] = useState(null)  // why the last meeting ended on its own
+  const [archiving, setArchiving] = useState(false)  // an ended meeting is still being worked on
   const [rosterTick, setRosterTick] = useState(0)
   const [histTick, setHistTick] = useState(0)
   const [histOpenId, setHistOpenId] = useState(null)
@@ -218,6 +219,7 @@ export default function App() {
           if ('llm_error' in ev) setLlmError(ev.llm_error || '')
           if ('ai_notice_pending' in ev) setAiPending(!!ev.ai_notice_pending)
           if ('tidying' in ev) setTidying(!!ev.tidying)
+          if ('archiving' in ev) setArchiving(ev.archiving.length > 0)
           if ('upgrading_since' in ev) {
             // Everything the page asked for while the copy was made was refused: start over.
             if (ev.upgrading_since == null && wasCopying.current && !ev.boot_error) window.location.reload()
@@ -253,7 +255,6 @@ export default function App() {
           setHistTick((t) => t + 1)
           break
         case 'notice':
-          if (ev.text === 'archiving') { setToast(T('archiving')); setTimeout(() => setToast(''), 5000) }
           if (ev.text === 'auto_ended') { setToast(T('autoEnded')); setTimeout(() => setToast(''), 8000) }
           if (ev.text === 'audio_lost') flash(window.__DEBAN_DESKTOP__ === true ? 'desktopAudioLost' : 'captureLost')
           break
@@ -529,6 +530,7 @@ export default function App() {
           {asrError && <div className="live-notice">{T('modelFailed')}
             {' '}<button onClick={async () => { setAsrError(''); await post('/models/prepare', {}) }}>{T('fatalRetry')}</button>
           </div>}
+          {archiving && <div className="live-notice" role="status" data-notice="archiving">{T('archiving')}</div>}
           {tidying && <div className="live-notice" role="status" data-notice="tidying">{T('tidying')}</div>}
           {undeleted > 0 && <div className="live-notice" role="status" data-notice="undeleted">{T('undeletedBanner', undeleted)}</div>}
           {aiPending && <div className="live-notice">{T('aiNoticePending')}

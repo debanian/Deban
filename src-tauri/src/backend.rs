@@ -151,6 +151,22 @@ pub fn status_ok(port: u16) -> bool {
     text.starts_with("HTTP/1.") && text.contains(" 200 ")
 }
 
+/// Whether a meeting that has ended is still being worked on, and whether one is running.
+pub fn still_busy(port: u16) -> (bool, bool) {
+    let address = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+    let Ok(mut stream) = TcpStream::connect_timeout(&address, Duration::from_millis(400)) else { return (false, false) };
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+    let request = format!("GET /api/status HTTP/1.0\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n");
+    if stream.write_all(request.as_bytes()).is_err() {
+        return (false, false);
+    }
+    let mut answer = String::new();
+    let _ = stream.read_to_string(&mut answer);
+    let archiving = answer.contains("\"archiving\":[") && !answer.contains("\"archiving\":[]");
+    let meeting = answer.contains("\"state\":\"recording\"") || answer.contains("\"state\":\"paused\"");
+    (archiving, meeting)
+}
+
 pub struct Backend {
     child: Child,
     pub port: u16,
@@ -195,7 +211,9 @@ impl Backend {
             .env("PYTHONNOUSERSITE", "1")
             .env("PYTHONUNBUFFERED", "1")
             .env("PYTHONDONTWRITEBYTECODE", "1")
-            .stdin(Stdio::null())
+            // The backend is told to quit over this pipe, and sees it close if this app goes.
+            .env("MC_PARENT_PIPE", "1")
+            .stdin(Stdio::piped())
             .stdout(Stdio::from(log_out))
             .stderr(Stdio::from(log_err));
 
@@ -231,9 +249,16 @@ impl Backend {
         wait_until_ready(self.port, timeout, &mut self.child)
     }
 
+    /// Asks the backend to write what it holds only in memory and exit, and waits
+    /// for it. It is never killed: if this app stops waiting, it finishes alone.
     pub fn stop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        let Some(mut pipe) = self.child.stdin.take() else { return };  // asked already
+        let _ = pipe.write_all(b"quit\n");
+        drop(pipe);
+        let asked = Instant::now();
+        while matches!(self.child.try_wait(), Ok(None)) && asked.elapsed() < Duration::from_secs(300) {
+            std::thread::sleep(Duration::from_millis(100));
+        }
     }
 }
 

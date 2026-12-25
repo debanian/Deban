@@ -72,8 +72,12 @@ class Recorder:
         mix[:len(sys_a)] += sys_a
         mix[:len(mic_a)] += _duck_mic(sys_a, mic_a)
         np.clip(mix, -1, 1, out=mix)
-        suffix = "" if part == 0 else f"-p{part}"
-        wav = config.DATA_DIR / "audio" / f"meeting-{meeting_id}{suffix}.wav"
+        while True:
+            suffix = "" if part == 0 else f"-p{part}"
+            wav = config.DATA_DIR / "audio" / f"meeting-{meeting_id}{suffix}.wav"
+            if not wav.exists():  # never over an earlier recording, whatever the count said
+                break
+            part += 1
         with wave.open(str(wav), "wb") as w:
             w.setnchannels(1)
             w.setsampwidth(2)

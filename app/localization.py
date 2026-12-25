@@ -4,18 +4,26 @@ from . import config
 MESSAGES = {
     "en": {
         "port_in_use": "Port %s is already in use. If an earlier instance was suspended with Ctrl+Z, run jobs in that terminal and stop it with kill %%1, or use pkill -f main.py.",
+        "waiting_for_save": "Waiting for the last recording to be saved…",
+        "data_in_use": "Still waiting for the last recording to be saved. If another copy of Deban is open, quit it and this window will continue.",
         "prompt_language": "Follow the instructions in English. Preserve the requested output language and JSON keys.",
     },
     "zh": {
         "port_in_use": "端口 %s 已被占用。如果之前的实例被 Ctrl+Z 挂起，请在原终端运行 jobs 并使用 kill %%1 结束，或使用 pkill -f main.py。",
+        "waiting_for_save": "正在等上一次的录音保存完…",
+        "data_in_use": "还在等上一次的录音保存完。如果另外开着一个 Deban，请退出它。",
         "prompt_language": "请使用中文理解并执行下列指令，严格遵守指定的输出语言和 JSON 字段。",
     },
     "zh-Hant": {
         "port_in_use": "連接埠 %s 已被佔用。如果先前的程序被 Ctrl+Z 暫停，請在原終端機執行 jobs 並使用 kill %%1 結束，或使用 pkill -f main.py。",
+        "waiting_for_save": "正在等上一次的錄音儲存完…",
+        "data_in_use": "還在等上一次的錄音儲存完。如果另外開著一個 Deban，請結束它。",
         "prompt_language": "請使用繁體中文理解並執行下列指示，嚴格遵守指定的輸出語言和 JSON 欄位。",
     },
     "ja": {
         "port_in_use": "ポート %s は使用中です。以前のプロセスを Ctrl+Z で停止した場合は、その端末で jobs を実行し kill %%1 で終了するか、pkill -f main.py を使用してください。",
+        "waiting_for_save": "前回の録音の保存が終わるのを待っています…",
+        "data_in_use": "前回の録音の保存が終わるのをまだ待っています。別の Deban を開いている場合、そちらを終了すると、このウィンドウで起動を続けます。",
         "prompt_language": "以下の指示を日本語で理解して実行し、指定された出力言語と JSON キーを厳守してください。",
     },
 }
@@ -25,8 +33,8 @@ def language():
     return config.get("ui_lang") or config._system_lang() or "en"
 
 
-def message(key):
-    return MESSAGES.get(language(), MESSAGES["en"])[key]
+def message(key, chosen=None):
+    return MESSAGES.get(chosen or language(), MESSAGES["en"])[key]
 
 
 def prompt(instructions):
