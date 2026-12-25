@@ -1,3 +1,5 @@
+> 这份说明写的是还没发布的 1.0.3。现在能下载的是 1.0.2，部分数据的处理方式不同，见[隐私政策](https://deban.app/privacy)。
+
 <h1 align="center"><img src="ui/public/icon-mark.png" alt="" width="48" align="absmiddle"> Deban</h1>
 
 [English](README.md) | 简体中文 | [日本語](README.ja.md)
