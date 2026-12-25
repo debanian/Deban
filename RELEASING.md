@@ -80,8 +80,8 @@ The website links the versioned names on purpose, and the READMEs the fixed ones
 
 Then:
 
-1. Add the new version to the Changelog on the download page. It is written by hand: `home/download.html`, with its texts in `home/i18n.js` in all four languages, and a new `asset_rev` value on that page's `i18n.js` script tag.
+1. Add the new version to the Changelog on the download page. It is written by hand: `home/meeting/download.html`, with its texts in `home/i18n.js` in all four languages, and a new `?v=` value on that page's `i18n.js` script tag.
 2. Run `npm run check` (needs `npm ci` and `bundle install --path vendor/bundle` once).
 3. Commit and open a pull request. **Merging it and deploying the website need a maintainer's approval.**
 4. Once approved: merge, then follow "Deploy" in that repository's README. Deploy from an up-to-date, clean `main`, write down the live version ID first so that you can roll back, then run `npm run check -- https://deban.app` and `npm run indexnow -- --send`.
-5. On a Mac, press the download button on <https://deban.app> and check that the new version arrives.
+5. On a Mac, press the download button on <https://deban.app/meeting/> and check that the new version arrives.

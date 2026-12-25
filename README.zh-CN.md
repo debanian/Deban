@@ -4,7 +4,7 @@
 
 [English](README.md) | 简体中文 | [日本語](README.ja.md)
 
-[官方网站](https://deban.app/) · [桌面版最新版本](https://github.com/debanian/Deban/releases/latest) · [更新日志](CHANGELOG.md)
+[官方网站](https://deban.app/meeting/?lang=zh) · [桌面版最新版本](https://github.com/debanian/Deban/releases/latest) · [更新日志](CHANGELOG.md)
 
 - **[下载 Mac 版](https://github.com/debanian/Deban/releases/latest/download/Deban-macos-arm64.dmg)**：Apple Silicon，macOS 15 或更高版本
 - **[下载 Windows 版（beta）](https://github.com/debanian/Deban/releases/latest/download/Deban-windows-x64-setup.exe)**：x64。安装包未做代码签名，尚未在实体电脑上验证；[查看 Windows 会出现的提示](#windows-桌面版)

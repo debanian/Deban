@@ -4,7 +4,7 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md) | 日本語
 
-[公式サイト](https://deban.app/) · [デスクトップ版の最新版](https://github.com/debanian/Deban/releases/latest) · [変更履歴](CHANGELOG.md)
+[公式サイト](https://deban.app/ja/meeting/) · [デスクトップ版の最新版](https://github.com/debanian/Deban/releases/latest) · [変更履歴](CHANGELOG.md)
 
 - **[Mac 版をダウンロード](https://github.com/debanian/Deban/releases/latest/download/Deban-macos-arm64.dmg)**：Apple Silicon、macOS 15 以降
 - **[Windows 版（ベータ）をダウンロード](https://github.com/debanian/Deban/releases/latest/download/Deban-windows-x64-setup.exe)**：x64。コード署名はなく、実機での動作確認はまだ行っていません。[表示される警告と対処](#windows-デスクトップ版)
