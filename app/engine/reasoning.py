@@ -304,7 +304,9 @@ class ReasoningEngine:
         return ask, explain.reply_fields(reply_src, data.get("reply_meaning"), data.get("reply_ruby"), names)
 
     def _names(self):
-        return [*self.speakers.known_names(), *(config.get("my_names") or []), config.get("self_name"), *glossary.load()]
+        """What may stand in a sentence without saying which language it is in."""
+        terms = [t for t in glossary.load() if native_text.is_foreign_term(t)]
+        return [*self.speakers.known_names(), *(config.get("my_names") or []), config.get("self_name"), *terms]
 
     def _store_explanation(self, iv_id, uid, ask="", fields=None, stances=None, **event):
         """Merge into the stored alert and tell the window. Several threads add to

@@ -44,8 +44,17 @@ def _encodes(char, codec):
         return False
 
 
+def is_foreign_term(term):
+    """A glossary word that can be set aside before judging a sentence: katakana
+    or Latin only. Japanese words from the glossary would take with them what
+    shows a sentence to be Japanese."""
+    return not (_HIRAGANA.search(term) or _HAN.search(term))
+
+
 def _without_names(text, names):
-    for name in sorted({n.strip() for n in names if n and len(n.strip()) > 0}, key=len, reverse=True):
+    # A single hiragana is a particle far more often than it is a name.
+    wanted = {n.strip() for n in names if n and n.strip()}
+    for name in sorted((n for n in wanted if not (len(n) == 1 and _HIRAGANA.match(n))), key=len, reverse=True):
         text = re.sub(re.escape(name) + "(?:さん|くん|ちゃん|さま|様|君|氏)?(?![\u3041-\u3096])", " ", text, flags=re.IGNORECASE)
     return _HONORIFIC.sub("", text)
 
