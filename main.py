@@ -3,22 +3,26 @@ import signal
 import socket
 import sys
 import threading
+import time
 
 from app import access, config, localization
 from app.logging_setup import remove_old_logs, setup
 
 
-def let_the_window_in(port):
-    """Arrange for one window or browser to receive this run's access token.
+def from_the_shell():
+    """A desktop shell sends a one-time launch code and a value to answer its
+    health check with, down a pipe: not on the command line or in the
+    environment, where other programs could look, and never in a file."""
+    if os.environ.get("MC_OPEN_CODE_STDIN") != "1":
+        return False
+    access.add_code(sys.stdin.readline().strip())
+    access.set_instance(sys.stdin.readline().strip())
+    return True
 
-    The desktop shells send a one-time code down a pipe: not on the command
-    line or in the environment, where other programs could look, and never in
-    a file. Run from source, the link is shown in the terminal; without one it
-    goes to a file only you can read, whose path is returned.
-    """
-    if os.environ.get("MC_OPEN_CODE_STDIN") == "1":
-        access.add_code(sys.stdin.readline().strip())
-        return None
+
+def show_link(port, link_file):
+    """Run from source: show the one-time link in the terminal, or put it in a
+    file only you can read when there is no terminal."""
 
     def link():
         return f"http://127.0.0.1:{port}/open?code={access.add_code()}"
@@ -33,13 +37,11 @@ def let_the_window_in(port):
 
         if sys.stdin and sys.stdin.isatty():
             threading.Thread(target=another, daemon=True).start()
-        return None
-    path = config.DATA_DIR / "open-link.txt"
-    path.unlink(missing_ok=True)
-    with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as handle:
+        return
+    link_file.unlink(missing_ok=True)
+    with os.fdopen(os.open(link_file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as handle:
         handle.write(link() + "\n")
-    print(localization.message("open_link_file") % path, flush=True)
-    return path
+    print(localization.message("open_link_file") % link_file, flush=True)
 
 
 def main():
@@ -62,15 +64,28 @@ def main():
     # After shutting down, uvicorn raises the signal again. Turn it into an exit,
     # so that the clean-up below still runs.
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
-    launch_link = let_the_window_in(cfg["port"])
+    desktop = from_the_shell()
+    link_file = config.DATA_DIR / "open-link.txt"
     pipeline.boot()
     log.info("http://127.0.0.1:%s", cfg["port"])
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=cfg["port"], log_level="warning",
+                                           access_log=False, timeout_graceful_shutdown=3, log_config=None))
+
+    def announce():
+        # Only once the port is ours: a link followed earlier could reach
+        # another program that took the port first.
+        while not server.started:
+            if server.should_exit:
+                return
+            time.sleep(0.05)
+        show_link(cfg["port"], link_file)
+
+    if not desktop:
+        threading.Thread(target=announce, daemon=True).start()
     try:
-        uvicorn.run(app, host="127.0.0.1", port=cfg["port"], log_level="warning",
-                    access_log=False, timeout_graceful_shutdown=3, log_config=None)
+        server.run()
     finally:
-        if launch_link:
-            launch_link.unlink(missing_ok=True)
+        link_file.unlink(missing_ok=True)
         instance.release()
 
 

@@ -62,6 +62,12 @@ func availablePort() throws -> UInt16 {
     return UInt16(bigEndian: address.sin_port)
 }
 
+// 256 bits from the system's generator, as text.
+func randomSecret() -> String {
+    var generator = SystemRandomNumberGenerator()
+    return (0..<32).map { _ in String(format: "%02x", UInt8.random(in: .min ... .max, using: &generator)) }.joined()
+}
+
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigationDelegate, WKScriptMessageHandlerWithReply {
     private var window: NSWindow!
     private var webview: WKWebView!
@@ -69,6 +75,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     private var capture: NativeAudioCapture?
     private var fifo: URL?
     private var port: UInt16 = 0
+    // Sent to the service down a pipe: the first lets this window in once, the
+    // second shows that what answers on the port is the service started here.
+    private let launchCode = randomSecret()
+    private let instanceValue = randomSecret()
     private var launchedWithScreenCapture = true
     private var watchingScreenCapture = false
     private var onboardingActive = false
@@ -148,22 +158,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         env["MC_AUDIO_FIFO"] = pipe.path
         env["PYTHONNOUSERSITE"] = "1"
         env["PYTHONDONTWRITEBYTECODE"] = "1"
+        env["MC_OPEN_CODE_STDIN"] = "1"
         process.environment = env
+        let input = Pipe()
+        process.standardInput = input
         try process.run()
         backend = process
+        try input.fileHandleForWriting.write(contentsOf: Data("\(launchCode)\n\(instanceValue)\n".utf8))
+        try input.fileHandleForWriting.close()
     }
 
     private func waitForBackend(attempt: Int) {
         guard backend?.isRunning == true else { fail("The local service stopped unexpectedly."); return }
         guard attempt < 150 else { fail("The local service did not start in time."); return }
-        let url = URL(string: "http://127.0.0.1:\(port)/api/status")!
+        let url = URL(string: "http://127.0.0.1:\(port)/health")!
         var request = URLRequest(url: url)
         request.timeoutInterval = 1
         URLSession.shared.dataTask(with: request) { [weak self] _, response, _ in
             DispatchQueue.main.async {
                 guard let self else { return }
-                if (response as? HTTPURLResponse)?.statusCode == 200 {
-                    self.webview.load(URLRequest(url: URL(string: "http://127.0.0.1:\(self.port)/")!))
+                let http = response as? HTTPURLResponse
+                if http?.statusCode == 204, http?.value(forHTTPHeaderField: "X-Deban-Instance") == self.instanceValue {
+                    self.webview.load(URLRequest(url: URL(string: "http://127.0.0.1:\(self.port)/open?code=\(self.launchCode)")!))
                 } else {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { self.waitForBackend(attempt: attempt + 1) }
                 }
@@ -292,6 +308,7 @@ do {
     exit(1)
 }
 
+signal(SIGPIPE, SIG_IGN)  // a service that died is reported, not fatal to the window
 let application = NSApplication.shared
 let delegate = AppDelegate()
 application.delegate = delegate

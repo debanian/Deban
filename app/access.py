@@ -24,6 +24,7 @@ _token = secrets.token_urlsafe(32)   # 256 bits
 _signing_key = secrets.token_bytes(32)
 _codes = []
 _lock = threading.Lock()
+_instance = ""
 
 CODE_MIN = 32               # characters; a shorter launch code is refused
 SIGNED_SECONDS = 12 * 3600  # a long meeting's recording stays playable
@@ -53,6 +54,22 @@ def add_code(code=None) -> str:
     with _lock:
         _codes.append(code)
     return code
+
+
+def set_instance(value: str) -> None:
+    """The value a desktop shell expects back from the health check.
+
+    It opens nothing. It only tells the shell that whatever answers on the port
+    is the service it started, before it sends the launch code there.
+    """
+    global _instance
+    if len(value) < CODE_MIN:
+        raise ValueError("instance value too short")
+    _instance = value
+
+
+def instance() -> str:
+    return _instance
 
 
 def redeem(code: str) -> bool:

@@ -34,7 +34,7 @@ app.add_middleware(access.Gate, hosts=ALLOWED_HOSTS)
 @app.get("/health", status_code=204)
 def health():
     """For the desktop shells while the service starts. Says nothing about the data."""
-    return Response(status_code=204)
+    return Response(status_code=204, headers={"X-Deban-Instance": access.instance()} if access.instance() else None)
 
 
 @app.get("/open")

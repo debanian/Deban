@@ -111,9 +111,9 @@ print(json.dumps([
     def test_the_health_check_says_nothing(self):
         out = self.run_app("""
 r = anyone.get("/health")
-print(json.dumps([r.status_code, r.text]))
+print(json.dumps([r.status_code, r.text, sorted(h for h in r.headers if h.startswith("x-"))]))
 """)
-        self.assertEqual(out, [204, ""])
+        self.assertEqual(out, [204, "", []])
 
     def test_a_launch_code_works_once(self):
         out = self.run_app("""
@@ -229,10 +229,13 @@ class StartTests(unittest.TestCase):
             data, port = pathlib.Path(d) / "data", free_port()
             code = "desktop-launch-code-" + os.urandom(16).hex()
             process, out = self.start(data, port, MC_OPEN_CODE_STDIN="1")
-            process.stdin.write(code + "\n")
+            instance = os.urandom(32).hex()
+            process.stdin.write(code + "\n" + instance + "\n")
             process.stdin.flush()
             self.wait(process, port, out)
             base = f"http://127.0.0.1:{port}"
+            with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(base + "/health", timeout=5) as r:
+                self.assertEqual(r.headers["X-Deban-Instance"], instance)
             self.assertEqual(fetch(f"{base}/api/history")[0], 401)
             token = token_in(fetch(f"{base}/open?code={code}")[1])
             self.assertEqual(fetch(f"{base}/api/history", token)[0], 200)
@@ -250,6 +253,10 @@ class StartTests(unittest.TestCase):
             process, out = self.start(data, port)
             self.wait(process, port, out)
             link_file = data / "open-link.txt"
+            for _ in range(100):  # written just after the port starts listening
+                if link_file.exists() and link_file.read_text(encoding="utf-8").endswith("\n"):
+                    break
+                time.sleep(0.05)
             link = link_file.read_text(encoding="utf-8").strip()
             self.assertTrue(link.startswith(f"http://127.0.0.1:{port}/open?code="))
             if sys.platform != "win32":

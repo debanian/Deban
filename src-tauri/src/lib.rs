@@ -288,13 +288,13 @@ pub fn run() {
                     return;
                 }
 
+                let url = be.window_url();
                 {
                     let mut slot = shared.lock().unwrap();
                     *slot = Some(be);
                 }
 
                 if let Some(w) = handle.get_webview_window("main") {
-                    let url = format!("http://127.0.0.1:{port}/");
                     // WebView2 reliably performs this top-level navigation from
                     // the launcher worker thread. `WebviewWindow::navigate`
                     // can be silently deferred while the initial Tauri page is
@@ -306,7 +306,7 @@ pub fn run() {
                     if let Err(e) = w.eval(&script) {
                         splash(
                             "The page could not be loaded.",
-                            &format!("{e}\nTried {url}"),
+                            &format!("{e}\nTried http://127.0.0.1:{port}/"),
                         );
                     }
                 }
