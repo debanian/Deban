@@ -70,6 +70,37 @@ print(json.dumps({"open": sorted(open_routes), "accepted": accepted, "reached": 
         self.assertGreater(out["checked"], 200)
         self.assertEqual((out["start"], out["docs"]), (401, [401, 401, 401, 401]))
 
+    def test_the_public_prefix_leads_nowhere_else(self):
+        # Raw requests: a browser or test client would tidy these paths first.
+        out = self.run_app("""
+import asyncio
+db.insert("meetings", {"title": "PRIVATE", "started_at": 1, "created_at": 1, "status": "done"})
+
+async def get(path):
+    sent = []
+    scope = {"type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "method": "GET", "scheme": "http",
+             "path": path, "raw_path": path.encode(), "query_string": b"", "root_path": "",
+             "headers": [(b"host", b"127.0.0.1:8765")], "client": ("127.0.0.1", 1), "server": ("127.0.0.1", 8765)}
+    async def receive():
+        return {"type": "http.request", "body": b"", "more_body": False}
+    async def send(message):
+        sent.append(message)
+    try:
+        await app(scope, receive, send)
+    except Exception:
+        return [path, "error", False]
+    body = b"".join(m.get("body", b"") for m in sent)
+    return [path, sent[0]["status"], b"PRIVATE" in body]
+
+paths = ["/assets/../api/history", "/assets/../../api/history", "/assets/%2e%2e/api/history", "/assets//../api/meeting/1",
+         "/assets/..\\..\\api\\history", "//api/history", "/./api/history", "/open/../api/history", "/health/../api/history"]
+print(json.dumps([asyncio.run(get(p)) for p in paths]))
+""")
+        for path, status, leaked in out:
+            with self.subTest(path=path):
+                self.assertNotEqual(status, 200)
+                self.assertFalse(leaked)
+
     def test_nothing_is_done_before_an_upload_is_refused(self):
         out = self.run_app("""
 status_code = status(anyone, "POST", "/api/context", files={"file": ("a.txt", b"budget")})
