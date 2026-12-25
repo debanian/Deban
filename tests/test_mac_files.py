@@ -43,7 +43,8 @@ ROUTES = {
     # The type has to fit the name, or WebKit suggests another and the older file is not at stake.
     "/broken": (200, "text/markdown; charset=utf-8", b"half", attachment(NOTES)),
     "/missing": (404, "text/plain", b"not found", {}),
-    "/folder": (200, "text/plain; charset=utf-8", b"a file", attachment("予算")),
+    # With an extension: WebKit on macOS 15 adds one to a name without, and would miss the folder.
+    "/folder": (200, "text/plain; charset=utf-8", b"a file", attachment("予算.txt")),
     "/inline": (200, "text/html; charset=utf-8", b"<body>shown, not saved</body>", {"Content-Disposition": "inline"}),
 }
 
@@ -93,11 +94,11 @@ class MacFileTests(unittest.TestCase):
         # The last two are the cancelled download and the broken one, both over the same file.
         self.assertEqual(out["asked"][:6], [NOTES, "all.deban", "plain.srt", NOTES, NOTES, NOTES])
         self.assertEqual(out["folder"], "keep me")  # a folder is never replaced by a file
-        self.assertEqual(out["files"], sorted(["all.deban", "plain.srt", "予算", NOTES]))
+        self.assertEqual(out["files"], sorted(["all.deban", "plain.srt", "予算.txt", NOTES]))
         broken, missing, folder, *translated = out["reports"]
         self.assertEqual(broken[1], f"{NOTES}\n{missing[1]}")  # both could not be fetched; no name for an error page
         self.assertNotEqual(folder[1].split("\n")[-1], missing[1])
-        self.assertTrue(folder[1].startswith("予算\n"))
+        self.assertTrue(folder[1].startswith("予算.txt\n"))
         self.assertEqual([title for title, _ in translated],
                          ["The file was not saved", "ファイルは保存されませんでした", "文件没有保存", "檔案沒有儲存"])
         for _, detail in translated:

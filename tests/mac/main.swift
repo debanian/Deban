@@ -98,7 +98,7 @@ Task { @MainActor in
     await click("missing")  // the server has no such file
     await wait("the missing file") { reports.count == 2 }
 
-    let inside = folder.appendingPathComponent("予算/keep.txt")  // a folder where the file would go
+    let inside = folder.appendingPathComponent("予算.txt/keep.txt")  // a folder where the file would go
     try? FileManager.default.createDirectory(at: inside.deletingLastPathComponent(), withIntermediateDirectories: true)
     try? "keep me".write(to: inside, atomically: true, encoding: .utf8)
     await click("folder")
