@@ -9,7 +9,7 @@ import time
 
 import numpy as np
 
-from . import config, consent, db, erase, erased_files, explain, localization, meetings, native_text
+from . import config, consent, db, erase, erased_files, explain, localization, meetings, native_text, upgrade_backup
 from .asr import ASR, GREETING_RE as _GREETING_RE, STOCK_RE as _STOCK_RE
 from .audio.base import SAMPLE_RATE
 from .context import glossary
@@ -201,11 +201,29 @@ class Pipeline:
         self.speaker_recognition_ready = False
         self.speaker_recognition_error = ""
         self.boot_error = None
+        self._retry_lock = threading.Lock()
         self.tidying = False  # rewriting the database once; it can take minutes
 
     def boot(self):
         threading.Thread(target=self.llm.verify_saved, daemon=True).start()
         threading.Thread(target=self._boot_guarded, daemon=True).start()
+
+    def retry_after_backup_failed(self):
+        with self._retry_lock:
+            if (self.boot_error or {}).get("code") != "backup_failed":
+                return
+            copied = upgrade_backup.attempt()
+            upgrade_backup.report(log)
+            if not copied:
+                self.boot_error.update(reason=upgrade_backup.failure.reason, need=upgrade_backup.failure.need)
+                return
+            # Nothing was read or written while it failed; do both now.
+            config.reload()
+            self.cur_mic = bool(config.get("mic_enabled"))
+            self.speakers.reload()
+            self.speakers._load_self()
+            self.boot_error = None
+            self.boot()
 
     def _boot_guarded(self):
         try:
@@ -213,6 +231,8 @@ class Pipeline:
         except Exception as e:
             log.exception("boot failed")
             self.boot_error = {"code": db.classify_error(e), "detail": str(e)[:300]}
+            if isinstance(e, upgrade_backup.BackupFailed):
+                self.boot_error.update(reason=e.reason, need=e.need)
             self.asr_loading = False
             try:
                 self._pub_state()

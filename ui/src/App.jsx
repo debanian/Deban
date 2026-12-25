@@ -55,6 +55,37 @@ function IvDock({ children, resetKey }) {
   )
 }
 
+// The copy of an earlier version's data could not be made. Nothing has been
+// changed, so there is a way on from here: retry, or go and look at the files.
+function BackupFailedScreen({ error }) {
+  const [now, setNow] = useState(error)
+  const [busy, setBusy] = useState(false)
+  const [tried, setTried] = useState(false)
+  const retry = async () => {
+    setBusy(true)
+    const status = await post('/boot/retry', {})
+    if (status && !status.boot_error) { window.location.reload(); return }
+    if (status) setNow(status.boot_error)
+    setTried(true)
+    setBusy(false)
+  }
+  const size = now.need >= 1e9 ? `${(now.need / 1e9).toFixed(1)} GB` : `${Math.ceil((now.need || 0) / 1e6)} MB`
+  return (
+    <div className="startup-error"><div className="fatal-card" data-fatal="backup_failed">
+      <div className="fatal-title">{T('upgradeFailedTitle')}</div>
+      <p className="fatal-msg">{T('upgradeFailed')}</p>
+      <p className="fatal-msg" role="alert">{now.reason === 'space' ? T('upgradeFailedSpace', size)
+        : T(now.reason === 'check' ? 'upgradeFailedCheck' : 'upgradeFailedCopy')}</p>
+      <div className="fatal-actions">
+        <button className="primary" data-action="retry-copy" disabled={busy} onClick={retry}>{T('fatalRetry')}</button>
+        <button className="ghost" data-action="open-data-folder" onClick={() => post('/boot/open-data-folder', {})}>{T('openDataFolder')}</button>
+      </div>
+      {tried && !busy && <div className="hint warn">{T('upgradeStillFailed')}</div>}
+      <div className="hint">{T('fatalLogHint')}</div>
+    </div></div>
+  )
+}
+
 export default function App() {
   const [desktopOnboarding, setDesktopOnboarding] = useState(window.__DEBAN_DESKTOP__ === true ? null : false)
   useEffect(() => {
@@ -145,7 +176,7 @@ export default function App() {
       const ev = JSON.parse(e.data)
       switch (ev.type) {
         case 'fatal':
-          setBootError({ code: ev.code, detail: ev.detail })
+          setBootError({ code: ev.code, detail: ev.detail, reason: ev.reason, need: ev.need })
           break
         case 'models':
           setModelProg(ev.total ? { done: ev.done, total: ev.total } : null)
@@ -380,6 +411,7 @@ export default function App() {
   const toggleHistList = () => setHistListHidden((h) => { try { localStorage.setItem('mc.histListHidden', h ? '0' : '1') } catch {} return !h })
   const toggleNav = () => setNavHidden((h) => { try { localStorage.setItem('mc.navHidden', h ? '0' : '1') } catch {} return !h })
 
+  if (bootError?.code === 'backup_failed') return <BackupFailedScreen error={bootError} />
   if (bootError) return (
     <div className="startup-error"><div className="fatal-card">
       <div className="fatal-title">{T('fatalTitle')}</div>
