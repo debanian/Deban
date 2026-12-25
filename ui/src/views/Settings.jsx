@@ -290,11 +290,22 @@ function BackupsCard() {
   )
 }
 
+function MissingFiles({ missing }) {
+  if (!missing || !(missing.recordings || missing.documents)) return null
+  return (
+    <div className="hint warn">
+      <div>{T('backupMissing', missing.recordings, missing.documents)}</div>
+      {missing.meetings.length > 0 && <div>{T('backupMissingMeetings', missing.meetings.join(' / '))}</div>}
+    </div>
+  )
+}
+
 function DataCard() {
   const [about, setAbout] = useState(null)
   const [vp, setVp] = useState(true)
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState(null)
+  const [lost, setLost] = useState(null)
   useEffect(() => { api('/about').then(setAbout) }, [])
   const downloadArchive = () => {
     const now = new Date()
@@ -307,6 +318,8 @@ function DataCard() {
     document.body.appendChild(a)
     a.click()
     a.remove()
+    setLost(null)
+    api('/export/missing').then(setLost)
   }
   const doImport = async (file) => {
     if (!file) return
@@ -337,6 +350,7 @@ function DataCard() {
         <button className="primary" onClick={downloadArchive}>{T('exportBtn')}</button>
         <label className="chk"><input type="checkbox" checked={vp} onChange={(e) => setVp(e.target.checked)} /> {T('withVoiceprints')}</label>
       </div>
+      <MissingFiles missing={lost} />
       <div className="form-row">
         <label>{T('importArchive')}</label>
         <input type="file" accept=".deban,.zip" disabled={busy} onChange={(e) => { doImport(e.target.files[0]); e.target.value = '' }} />
@@ -348,8 +362,11 @@ function DataCard() {
             : T('importDone', result.meetings, result.skipped, result.utterances, result.speakers_new, result.contexts_new, result.recordings)}
           {result.voiceprints_skipped ? <div>{T('importVoiceprintsSkipped')}</div> : null}
           {result.errors && result.errors.length ? <div>{result.errors.join(' / ')}</div> : null}
+          {result.archive && <div>{T('importListed', result.archive.meetings, result.archive.recordings, result.archive.contexts)}</div>}
+          {result.mismatch && <div className="hint warn">{T('importMismatch', result.found.meetings, result.found.recordings, result.found.contexts)}</div>}
         </div>
       )}
+      {result && <MissingFiles missing={result.missing} />}
       <div className="hint" style={{ marginTop: 8 }}>{T('dataHint')}</div>
     </div>
   )
