@@ -91,6 +91,66 @@ print(json.dumps([waited, quitting.is_alive(), saved(first)[:2], saved(second)[:
         self.assertEqual(out, [True, False, [True, 4.0], [True, 4.0]])
 
 
+# A meeting ready to end, and a database that can be made to fail.
+FAILING = ENDED + """
+import sqlite3
+def recognise():
+    while True:
+        item = pipeline.transcribe_q.get()
+        if item[0] is None:
+            item[3].set()
+threading.Thread(target=recognise, daemon=True).start()
+def broken(*args, **kwargs):
+    raise sqlite3.OperationalError("database or disk is full")
+def seconds(path):
+    import wave
+    with wave.open(str(path)) as w:
+        return w.getnframes() / w.getframerate()
+def wav(mid, part=""):
+    return config.DATA_DIR / "audio" / f"meeting-{mid}{part}.wav"
+"""
+
+
+class FailureTests(Case):
+    def test_the_recording_is_written_when_the_database_cannot_be_written(self):
+        out = self.run_app(FAILING + """
+mid = recorded_meeting()
+db.execute, db.insert = broken, broken
+pipeline.end_meeting(by_user=True)
+pipeline.shutdown()
+print(json.dumps(seconds(wav(mid))))
+""")
+        self.assertEqual(out, 4.0)
+
+    def test_the_recording_is_written_and_replaces_nothing_when_the_database_cannot_be_read(self):
+        out = self.run_app(FAILING + """
+mid = recorded_meeting()
+wav(mid).write_bytes(b"EARLIER")
+db.query_one = broken
+pipeline.end_meeting(by_user=True)
+pipeline.shutdown()
+print(json.dumps([wav(mid).read_bytes() == b"EARLIER", seconds(wav(mid, "-p1"))]))
+""")
+        self.assertEqual(out, [True, 4.0])
+
+    def test_a_slow_write_is_waited_for_beyond_the_time_given_to_recognition(self):
+        out = self.run_app(FAILING + """
+pipeline.QUIT_WAIT_SEC = 0.1
+write = pipeline.recorder.save_segment
+def slow(*args, **kwargs):
+    time.sleep(2)
+    return write(*args, **kwargs)
+pipeline.recorder.save_segment = slow
+first = recorded_meeting()
+pipeline.end_meeting(by_user=True)
+second = recorded_meeting()
+began = time.monotonic()
+pipeline.shutdown()
+print(json.dumps([seconds(wav(first)), seconds(wav(second)), time.monotonic() - began >= 1.5]))
+""")
+        self.assertEqual(out, [4.0, 4.0, True])
+
+
 class DurationTests(Case):
     def test_an_ended_meeting_keeps_its_length_whatever_happens_next(self):
         out = self.run_app(ENDED + """

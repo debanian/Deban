@@ -252,9 +252,9 @@ impl Backend {
     /// Asks the backend to write what it holds only in memory and exit, and waits
     /// for it. It is never killed: if this app stops waiting, it finishes alone.
     pub fn stop(&mut self) {
-        if let Some(mut pipe) = self.child.stdin.take() {
-            let _ = pipe.write_all(b"quit\n");
-        }
+        let Some(mut pipe) = self.child.stdin.take() else { return };  // asked already
+        let _ = pipe.write_all(b"quit\n");
+        drop(pipe);
         let asked = Instant::now();
         while matches!(self.child.try_wait(), Ok(None)) && asked.elapsed() < Duration::from_secs(300) {
             std::thread::sleep(Duration::from_millis(100));

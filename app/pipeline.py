@@ -159,7 +159,8 @@ class Pipeline:
         self.suggest_votes = {}
         self.suggest_done = set()
         self.archiving_ids = set()
-        self.on_disk = {}  # ended meeting -> set once its recording and lines are written
+        self.written = {}  # ended meeting -> set once its recording is written
+        self.recognised = {}  # ended meeting -> set once its last lines are in the database
         self.quitting = False
         self._quit_lock = threading.Lock()
         self._ai_check = None
@@ -614,7 +615,8 @@ class Pipeline:
                    "by_user": by_user, "cut_off": cut_off, "ended": db.now()}
             self.ended_ctx[mid] = ctx
             self.archiving_ids.add(mid)
-            self.on_disk[mid] = threading.Event()
+            self.written[mid] = threading.Event()
+            self.recognised[mid] = threading.Event()
             self._pause_started = None
             self.meeting_terms = []
             self.meeting_rules = []
@@ -630,7 +632,8 @@ class Pipeline:
         threading.Thread(target=self._archive, args=(mid, buf, snap, ctx, transcription_done), daemon=True).start()
         return mid
 
-    # For recognising the last lines when quitting; the recording is written before that.
+    # For recognising the last lines when quitting. Writing a recording has no limit:
+    # until it is on disk it exists nowhere else.
     QUIT_WAIT_SEC = 120
 
     def shutdown(self):
@@ -642,14 +645,19 @@ class Pipeline:
                 return
             self.quitting = True
             self.end_meeting(by_user=True)
+            pending = [(mid, self.ended_ctx.get(mid)) for mid in list(self.archiving_ids)]
+            for mid, _ in pending:
+                if mid in self.written:
+                    self.written[mid].wait()  # the app may stop waiting; this process does not
             deadline = time.monotonic() + self.QUIT_WAIT_SEC
-            for mid in list(self.archiving_ids):
-                on_disk, ctx = self.on_disk.get(mid), self.ended_ctx.get(mid)
+            for mid, ctx in pending:
                 try:
-                    if on_disk is None:
+                    if mid not in self.written:
                         # A summary being recovered at this start: recover it again next time.
                         db.execute("UPDATE meetings SET status='live' WHERE id=?", (mid,))
-                    elif on_disk.wait(max(0, deadline - time.monotonic())) and ctx:
+                        continue
+                    self.recognised[mid].wait(max(0, deadline - time.monotonic()))
+                    if ctx:
                         # Or the next start would call it a meeting that did not end normally.
                         title = self._fallback_title(datetime.datetime.fromtimestamp(ctx["started"]))
                         db.execute("UPDATE meetings SET title=? WHERE id=? AND (title='' OR title IS NULL)",
@@ -657,35 +665,55 @@ class Pipeline:
                 except Exception:
                     log.exception("could not finish saving meeting %s before quitting", mid)
 
+    def _write_recording(self, mid, snap, ctx):
+        """The recording's file, then its rows. A database that cannot be read or
+        written costs a row at most, never the file. Returns the meeting's audio path."""
+        earlier, part = None, 0
+        try:
+            earlier = (db.query_one("SELECT audio_path FROM meetings WHERE id=?", (mid,)) or {}).get("audio_path")
+            part = db.query_one("SELECT COUNT(*) c FROM audio_segments WHERE meeting_id=?", (mid,))["c"]
+            if earlier and part == 0:
+                db.insert("audio_segments", {"meeting_id": mid, "path": earlier, "start_off": 0, "duration": None})
+                part = 1
+        except Exception:
+            log.exception("could not look up earlier recordings of meeting %s", mid)
+        try:
+            seg = self.recorder.save_segment(mid, snap, part=part)
+        except Exception:
+            log.exception("could not write the recording of meeting %s", mid)
+            return earlier
+        if not seg:
+            return earlier
+        path, dur = seg
+        try:
+            start_off = max(0.0, (ctx["live_since"] or ctx["started"]) - ctx["started"])
+            db.insert("audio_segments", {"meeting_id": mid, "path": path, "start_off": start_off, "duration": dur})
+        except Exception:
+            log.exception("recording of meeting %s written but not listed", mid)
+        if not earlier:
+            try:
+                db.execute("UPDATE meetings SET audio_path=? WHERE id=?", (path, mid))
+            except Exception:
+                log.exception("recording of meeting %s written but not set", mid)
+        return earlier or path
+
     def _archive(self, mid, buf, snap, ctx, transcription_done):
         self.llm.set_meeting_ctx(mid)
         warning = None  # why it ended on its own, said instead of "saved"
         try:
-            # Known now and written now: what follows can be cut short, and none
-            # of the time it takes is part of the meeting.
-            before = (db.query_one("SELECT duration FROM meetings WHERE id=?", (mid,)) or {}).get("duration") or 0
-            duration = before + (ctx["ended"] - (ctx["live_since"] or ctx["started"]))
-            db.execute("UPDATE meetings SET ended_at=?, duration=? WHERE id=?", (ctx["ended"], duration, mid))
             # The recording first: it is held only in memory, and what follows can
             # take minutes, fail, or be cut short by quitting.
-            m0 = db.query_one("SELECT audio_path FROM meetings WHERE id=?", (mid,)) or {}
-            n_seg = db.query_one("SELECT COUNT(*) c FROM audio_segments WHERE meeting_id=?", (mid,))["c"]
-            if m0.get("audio_path") and n_seg == 0:
-                db.insert("audio_segments", {"meeting_id": mid, "path": m0["audio_path"],
-                                             "start_off": 0, "duration": None})
-                n_seg = 1
-            audio_path = m0.get("audio_path")
-            seg = self.recorder.save_segment(mid, snap, part=n_seg)
-            if seg:
-                path, dur = seg
-                start_off = max(0.0, (ctx["live_since"] or ctx["started"]) - ctx["started"])
-                db.insert("audio_segments", {"meeting_id": mid, "path": path,
-                                             "start_off": start_off, "duration": dur})
-                if not audio_path:
-                    audio_path = path
-                    db.execute("UPDATE meetings SET audio_path=? WHERE id=?", (path, mid))
+            audio_path = self._write_recording(mid, snap, ctx)
+            self.written[mid].set()
+            # Written now: none of the time still to come is part of the meeting.
+            duration = ctx["ended"] - (ctx["live_since"] or ctx["started"])
+            try:
+                duration += (db.query_one("SELECT duration FROM meetings WHERE id=?", (mid,)) or {}).get("duration") or 0
+                db.execute("UPDATE meetings SET ended_at=?, duration=? WHERE id=?", (ctx["ended"], duration, mid))
+            except Exception:
+                log.exception("could not note the end of meeting %s", mid)
             transcription_done.wait()
-            self.on_disk[mid].set()
+            self.recognised[mid].set()
             if not ctx["by_user"]:
                 heard = db.query_one("SELECT 1 x FROM utterances WHERE meeting_id=? LIMIT 1", (mid,))
                 warning = ctx["cut_off"] if heard or ctx["cut_off"] == "stalled" else "no_speech"
@@ -745,7 +773,8 @@ class Pipeline:
             self.llm.set_meeting_ctx(None)
             self.archiving_ids.discard(mid)
             self.ended_ctx.pop(mid, None)
-            self.on_disk[mid].set()  # also when it failed: there is nothing left to wait for
+            self.written[mid].set()  # also when it failed: there is nothing left to wait for
+            self.recognised[mid].set()
             self._pub_state()
 
     def bind_speaker(self, src_id: int, dst_id: int):
