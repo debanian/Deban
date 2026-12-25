@@ -120,13 +120,6 @@ def list_all(q=None):
     return [r for r in rows if r["id"] in hit_ids]
 
 
-def delete(cid: int):
-    row = db.query_one("SELECT path FROM contexts WHERE id=?", (cid,))
-    db.execute("DELETE FROM contexts WHERE id=?", (cid,))
-    if row and row["path"]:
-        pathlib.Path(row["path"]).unlink(missing_ok=True)
-
-
 def retrieve(query: str, meeting_id=None, limit=4):
     """Excerpts for an AI request: from the documents selected for this meeting only.
 
