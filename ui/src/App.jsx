@@ -55,19 +55,42 @@ function IvDock({ children, resetKey }) {
   )
 }
 
+// Said only once the copy has taken a while, so that nobody takes the app for stuck.
+function useSlow(since) {
+  const [slow, setSlow] = useState(false)
+  useEffect(() => {
+    if (since == null) { setSlow(false); return }
+    const t = setTimeout(() => setSlow(true), Math.max(0, since * 1000 + 5000 - Date.now()))
+    return () => clearTimeout(t)
+  }, [since])
+  return slow
+}
+
+// The copy of an earlier version's data is being made. There is nothing to do but wait.
+function CopyingScreen({ since }) {
+  const slow = useSlow(since)
+  return (
+    <div className="startup-error"><div className="fatal-card" data-screen="copying">
+      <div className="fatal-title">Deban</div>
+      {slow && <p className="fatal-msg" role="status">{T('upgradeRunning')}</p>}
+    </div></div>
+  )
+}
+
 // The copy of an earlier version's data could not be made. Nothing has been
 // changed, so there is a way on from here: retry, or go and look at the files.
 function BackupFailedScreen({ error }) {
   const [now, setNow] = useState(error)
-  const [busy, setBusy] = useState(false)
+  const [busy, setBusy] = useState(null)  // when the retry began
   const [tried, setTried] = useState(false)
+  const slow = useSlow(busy)
   const retry = async () => {
-    setBusy(true)
+    setBusy(Date.now() / 1000)
     const status = await post('/boot/retry', {})
     if (status && !status.boot_error) { window.location.reload(); return }
     if (status) setNow(status.boot_error)
     setTried(true)
-    setBusy(false)
+    setBusy(null)
   }
   const size = now.need >= 1e9 ? `${(now.need / 1e9).toFixed(1)} GB` : `${Math.ceil((now.need || 0) / 1e6)} MB`
   return (
@@ -77,10 +100,11 @@ function BackupFailedScreen({ error }) {
       <p className="fatal-msg" role="alert">{now.reason === 'space' ? T('upgradeFailedSpace', size)
         : T(now.reason === 'check' ? 'upgradeFailedCheck' : 'upgradeFailedCopy')}</p>
       <div className="fatal-actions">
-        <button className="primary" data-action="retry-copy" disabled={busy} onClick={retry}>{T('fatalRetry')}</button>
+        <button className="primary" data-action="retry-copy" disabled={busy != null} onClick={retry}>{T('fatalRetry')}</button>
         <button className="ghost" data-action="open-data-folder" onClick={() => post('/boot/open-data-folder', {})}>{T('openDataFolder')}</button>
       </div>
-      {tried && !busy && <div className="hint warn">{T('upgradeStillFailed')}</div>}
+      {tried && busy == null && <div className="hint warn">{T('upgradeStillFailed')}</div>}
+      {slow && <div className="hint" role="status">{T('upgradeRunning')}</div>}
       <div className="hint">{T('fatalLogHint')}</div>
     </div></div>
   )
@@ -100,6 +124,8 @@ export default function App() {
   const [view, setView] = useState('live')
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [bootError, setBootError] = useState(null)
+  const [copying, setCopying] = useState(null)  // since when earlier data is being copied
+  const wasCopying = useRef(false)
   const [asrError, setAsrError] = useState('')
   const [starting, setStarting] = useState(false)
   const capture = useRef(null)
@@ -190,6 +216,12 @@ export default function App() {
           if ('llm_on' in ev) setLlmOn(ev.llm_on !== false)
           if ('ai_notice_pending' in ev) setAiPending(!!ev.ai_notice_pending)
           if ('tidying' in ev) setTidying(!!ev.tidying)
+          if ('upgrading_since' in ev) {
+            // Everything the page asked for while the copy was made was refused: start over.
+            if (ev.upgrading_since == null && wasCopying.current && !ev.boot_error) window.location.reload()
+            wasCopying.current = ev.upgrading_since != null
+            setCopying(ev.upgrading_since)
+          }
           if ('undeleted' in ev) setUndeleted(ev.undeleted || 0)
           if ('ready' in ev) setReady(ev.ready !== false && !ev.asr_loading)
           if (ev.boot_error) setBootError(ev.boot_error)
@@ -412,6 +444,7 @@ export default function App() {
   const toggleNav = () => setNavHidden((h) => { try { localStorage.setItem('mc.navHidden', h ? '0' : '1') } catch {} return !h })
 
   if (bootError?.code === 'backup_failed') return <BackupFailedScreen error={bootError} />
+  if (copying != null) return <CopyingScreen since={copying} />
   if (bootError) return (
     <div className="startup-error"><div className="fatal-card">
       <div className="fatal-title">{T('fatalTitle')}</div>

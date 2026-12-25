@@ -12,12 +12,14 @@ def main():
     if not instance.acquire():
         setup().error("Deban is already using this data directory.")
         sys.exit(1)
-    # Before anything changes an earlier version's data. Both with the lock held:
-    # no other instance is writing.
-    if upgrade_backup.attempt():
+    # Before anything changes an earlier version's data, a copy of it is made, and
+    # the logs stay until there is one. Both with the lock held: no other instance
+    # is writing.
+    if upgrade_backup.needed():
+        upgrade_backup.wait()
+    else:
         remove_old_logs()
     log = setup()
-    upgrade_backup.report(log)
     cfg = config.load()
     with socket.socket() as s:
         if s.connect_ex(("127.0.0.1", cfg["port"])) == 0:

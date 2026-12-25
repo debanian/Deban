@@ -20,7 +20,7 @@ TABLES = {"meeting": "meetings", "context": "contexts", "speaker": "speakers"}
 
 
 class BackupFailed(Exception):
-    """reason: "space" (need is in bytes), "copy" or "check"."""
+    """reason: "space" (need is in bytes), "copy", "check", or "busy" while it is being made."""
 
     def __init__(self, reason, need=0, detail=""):
         super().__init__(f"could not keep a copy of the earlier data ({reason})")
@@ -29,6 +29,7 @@ class BackupFailed(Exception):
 
 failure = None  # what stopped the last attempt, until one succeeds
 made = None     # the copy this run made
+waiting = False  # the start-up still has to make it; nobody else may, meanwhile
 _attempting = threading.Lock()
 
 
@@ -65,6 +66,17 @@ def _nothing_to_keep(database):
             db.close()
     except sqlite3.Error:
         return False  # in doubt it counts as an earlier version's
+
+
+def needed():
+    return not _nothing_to_keep(config.DATA_DIR / "database.sqlite")
+
+
+def wait():
+    """A large database takes longer to copy than the desktop apps wait for the
+    local service, so the start-up makes the copy once the service answers."""
+    global waiting
+    waiting = config.hold_defaults = True
 
 
 def keep():
@@ -127,22 +139,28 @@ def keep():
 
 def attempt():
     """True when the data may be changed. Until then no setting is written."""
-    global failure, made
+    global failure, made, waiting
     with _attempting:
         try:
             # Asked again before the data has been changed: one copy is enough.
             if not (made and made.is_dir()):
                 made = keep()
-        except BackupFailed as error:
-            failure, config.hold_defaults = error, True
+        except Exception as error:
+            if not isinstance(error, BackupFailed):
+                error = BackupFailed("copy", detail=describe(error))
+            failure, config.hold_defaults, waiting = error, True, False
             return False
-        failure, config.hold_defaults = None, False
+        failure, config.hold_defaults, waiting = None, False, False
         return True
 
 
 def require():
     """For whoever is about to open the database."""
-    if failure or not attempt():
+    if failure:
+        raise failure
+    if waiting:
+        raise BackupFailed("busy")
+    if not attempt():
         raise failure
 
 
