@@ -275,6 +275,7 @@ function BackupsCard() {
       <div>{T('backupsAutomatic', info.periodic.count, megabytes(info.periodic.bytes))}</div>
       <div>{T('backupsUpgrade', info.upgrade.count, megabytes(info.upgrade.bytes))}</div>
       {info.earlier.count > 0 && <div data-earlier-copy>{T('backupsEarlier', megabytes(info.earlier.bytes))}</div>}
+      {info.earlier.damaged && <div className="hint warn" data-earlier-damaged>{T('backupsEarlierDamaged')}</div>}
       <div className="hint" style={{ margin: '6px 0 10px' }}>{T('backupsHint')}</div>
       <div className="form-row">
         <button className="ghost" data-action="delete-backups" disabled={!info.periodic.count && !info.upgrade.count && !info.earlier.count}

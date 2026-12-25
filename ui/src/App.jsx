@@ -97,8 +97,7 @@ function BackupFailedScreen({ error }) {
     <div className="startup-error"><div className="fatal-card" data-fatal="backup_failed">
       <div className="fatal-title">{T('upgradeFailedTitle')}</div>
       <p className="fatal-msg">{T('upgradeFailed')}</p>
-      <p className="fatal-msg" role="alert">{now.reason === 'space' ? T('upgradeFailedSpace', size)
-        : T(now.reason === 'check' ? 'upgradeFailedCheck' : 'upgradeFailedCopy')}</p>
+      <p className="fatal-msg" role="alert">{now.reason === 'space' ? T('upgradeFailedSpace', size) : T('upgradeFailedCopy')}</p>
       <div className="fatal-actions">
         <button className="primary" data-action="retry-copy" disabled={busy != null} onClick={retry}>{T('fatalRetry')}</button>
         <button className="ghost" data-action="open-data-folder" onClick={() => post('/boot/open-data-folder', {})}>{T('openDataFolder')}</button>
@@ -202,7 +201,7 @@ export default function App() {
       const ev = JSON.parse(e.data)
       switch (ev.type) {
         case 'fatal':
-          setBootError({ code: ev.code, detail: ev.detail, reason: ev.reason, need: ev.need })
+          setBootError({ code: ev.code, detail: ev.detail, reason: ev.reason, need: ev.need, damaged: ev.damaged })
           break
         case 'models':
           setModelProg(ev.total ? { done: ev.done, total: ev.total } : null)
@@ -448,10 +447,11 @@ export default function App() {
   if (bootError) return (
     <div className="startup-error"><div className="fatal-card">
       <div className="fatal-title">{T('fatalTitle')}</div>
-      <p className="fatal-msg">{T(bootError.code === 'db_too_new' ? 'fatalDbTooNew' : bootError.code === 'db_error' ? 'fatalDbError' : 'fatalGeneric')}</p>
+      <p className="fatal-msg">{T(bootError.damaged ? 'fatalDamaged' : bootError.code === 'db_too_new' ? 'fatalDbTooNew' : bootError.code === 'db_error' ? 'fatalDbError' : 'fatalGeneric')}</p>
       <pre className="fatal-detail">{bootError.detail}</pre>
       <div className="fatal-actions">
         <button className="primary" onClick={() => window.location.reload()}>{T('fatalRetry')}</button>
+        {bootError.damaged && <button className="ghost" data-action="open-data-folder" onClick={() => post('/boot/open-data-folder', {})}>{T('openDataFolder')}</button>}
       </div>
       <div className="hint">{T('fatalLogHint')}</div>
     </div></div>

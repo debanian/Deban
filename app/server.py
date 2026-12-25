@@ -207,8 +207,10 @@ def boot_retry():
 
 @app.post("/api/boot/open-data-folder")
 def open_data_folder():
-    """Only for the window that says the copy before upgrading could not be made."""
-    if (pipeline.boot_error or {}).get("code") != "backup_failed":
+    """Only for the windows that say the copy before upgrading could not be made,
+    or that damaged data cannot be opened."""
+    error = pipeline.boot_error or {}
+    if error.get("code") != "backup_failed" and not error.get("damaged"):
         raise HTTPException(404)
     try:
         if sys.platform == "win32":

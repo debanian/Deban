@@ -20,7 +20,6 @@ def connect():
 def fill(con):
     now = time.time()
     con.executescript(db.SCHEMA)
-    con.execute("DROP INDEX idx_utterances_meeting")   # earlier versions did not have it
     con.execute("PRAGMA user_version=2")
     con.execute("INSERT INTO speakers (id, name, created_at) VALUES (1, 'デバン', ?)", (now,))
     for mid, title in ((1, "定例会議"), (2, "採用面接")):
@@ -53,6 +52,51 @@ def copies():
 
 SEEDED = OLD + """
 con = connect(); fill(con); con.close()
+"""
+
+# The start-up as the app runs it, without the model or the background threads.
+BOOT = """
+import threading
+upgrade_backup.wait()                # before anything reads the database, as main.py does
+from fastapi.testclient import TestClient
+from app.server import app, pipeline
+client = TestClient(app, base_url="http://127.0.0.1:8765", raise_server_exceptions=False)
+pipeline.prepare_models = lambda: None
+def boot():
+    start, threading.Thread.start = threading.Thread.start, lambda self: None
+    try:
+        pipeline._boot_guarded()
+    finally:
+        threading.Thread.start = start
+    return pipeline.boot_error
+"""
+
+# Old data with the first page of one table or index overwritten.
+DAMAGED = SEEDED + """
+name = %r
+con = connect()
+now = time.time()
+con.execute("CREATE INDEX by_start ON utterances(start_time)")
+con.executemany("INSERT INTO utterances (meeting_id, speaker_id, start_time, ts, text) VALUES (1,1,?,?,?)",
+                [(i, now, "長い会議の発言" * 5) for i in range(400)])
+con.commit()
+page = con.execute("SELECT rootpage FROM sqlite_master WHERE name=?", (name,)).fetchone()[0]
+size = con.execute("PRAGMA page_size").fetchone()[0]
+con.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+con.close()
+raw = bytearray((data / "database.sqlite").read_bytes())
+raw[(page - 1) * size:(page - 1) * size + 64] = bytes(64)
+(data / "database.sqlite").write_bytes(raw)
+""" + BOOT + """
+error = boot()
+folder = data / "backups" / copies()[0]
+listed = client.get("/api/history")
+identical = (folder / "database.sqlite").read_bytes() == bytes(raw)
+upgrade_backup.made = None           # the next start looks again
+upgrade_backup.attempt()
+print(json.dumps({"error": error, "ready": pipeline.ready, "history": listed.status_code,
+                  "kept": sorted(p.name for p in folder.iterdir()), "identical": identical,
+                  "said": client.get("/api/backups").json()["earlier"]["damaged"], "again": len(copies())}))
 """
 
 # The disk is full until `full` is cleared.
@@ -273,15 +317,58 @@ print(json.dumps({"left": sorted(p.name for p in (data / "backups").glob("*")),
             self.assertEqual([len(out["left"]), out["said"]], [1, 2])
             self.assertTrue(out["left"][0].startswith("before-1.0.3-"))
 
-    def test_a_database_that_cannot_be_read_is_left_as_it_is(self):
-        out = self.run_app(OLD + """
-(data / "database.sqlite").write_bytes(b"not a database at all " * 500)
-ok = upgrade_backup.attempt()
-print(json.dumps({"ok": ok, "reason": upgrade_backup.failure.reason,
-                  "unchanged": (data / "database.sqlite").read_bytes() == b"not a database at all " * 500,
+    def test_damaged_data_is_kept_byte_for_byte_and_the_app_starts(self):
+        # The page a table or index starts on is overwritten.
+        for name, history in (("by_start", 200), ("utterances", 500), ("meetings", 500), ("speakers", 500)):
+            with self.subTest(damaged=name):
+                out = self.run_app(DAMAGED % name)
+                self.assertEqual(out["error"], None, out)
+                self.assertTrue(out["ready"])
+                self.assertEqual(out["kept"], ["config.json", "copied-as-is", "database.sqlite", "glossary.txt"])
+                self.assertTrue(out["identical"])
+                self.assertTrue(out["said"])
+                self.assertEqual(out["history"], history, out)
+                self.assertEqual(out["again"], 1)   # one copy, however often it is looked at
+
+    def test_what_is_not_a_database_at_all_is_left_alone_and_said(self):
+        out = self.run_app(OLD + BOOT + """
+garbage = b"not a database at all " * 500
+(data / "database.sqlite").write_bytes(garbage)
+error = boot()
+folder = data / "backups" / copies()[0]
+print(json.dumps({"code": error["code"], "damaged": error.get("damaged"),
+                  "shown": client.post("/api/boot/open-data-folder").status_code,
+                  "unchanged": (data / "database.sqlite").read_bytes() == garbage,
+                  "identical": (folder / "database.sqlite").read_bytes() == garbage}))
+""")
+        self.assertEqual(out, {"code": "db_error", "damaged": True, "shown": 200, "unchanged": True, "identical": True})
+
+    @unittest.skipIf(os.name == "nt" or (hasattr(os, "geteuid") and os.geteuid() == 0), "needs file permissions")
+    def test_a_file_that_cannot_be_read_stops_on_the_failure_screen(self):
+        out = self.run_app(SEEDED + BOOT + """
+import os
+database = data / "database.sqlite"
+before = database.read_bytes()
+database.chmod(0)
+error = boot()
+database.chmod(0o600)
+print(json.dumps({"code": error["code"], "reason": error["reason"], "unchanged": database.read_bytes() == before,
                   "left": sorted(p.name for p in (data / "backups").glob("*"))}))
 """)
-        self.assertEqual(out, {"ok": False, "reason": "check", "unchanged": True, "left": []})
+        self.assertEqual(out, {"code": "backup_failed", "reason": "copy", "unchanged": True, "left": []})
+
+    def test_trouble_with_the_disk_is_not_taken_for_damage(self):
+        out = self.run_app(SEEDED + """
+def full(db):
+    error = sqlite3.OperationalError("database or disk is full")
+    error.sqlite_errorname = "SQLITE_FULL"
+    raise error
+upgrade_backup._counts = full
+ok = upgrade_backup.attempt()
+print(json.dumps({"ok": ok, "reason": upgrade_backup.failure.reason, "damaged": upgrade_backup.data_is_damaged(),
+                  "left": sorted(p.name for p in (data / "backups").glob("*"))}))
+""")
+        self.assertEqual(out, {"ok": False, "reason": "copy", "damaged": False, "left": []})
 
     def test_it_stays_until_the_user_deletes_it_and_erasing_says_so(self):
         out = self.run_app(SEEDED + """
@@ -309,7 +396,7 @@ print(json.dumps({"new_only": new_only, "answers": answers, "summary": summary,
         self.assertEqual(out["answers"], [True, False, True, False])
         self.assertEqual(out["summary"]["count"], 1)
         self.assertGreater(out["summary"]["bytes"], 0)
-        self.assertEqual([out["after"], out["failed"], out["left"]], [{"count": 0, "bytes": 0}, 0, []])
+        self.assertEqual([out["after"], out["failed"], out["left"]], [{"count": 0, "bytes": 0, "damaged": False}, 0, []])
         self.assertFalse(out["held_after"])
 
 
