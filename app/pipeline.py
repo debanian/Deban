@@ -486,7 +486,7 @@ class Pipeline:
             self.meeting_terms = []
             self.meeting_rules = []
             self.state = "recording"
-            self.capture_seen = time.monotonic()
+            self.capture_seen = None  # a slow start is not audio that stopped coming
             self.vads = {channel: ChannelVAD(channel, self._on_segment, lambda: self.state == "recording")
                          for channel in ("sys", "mic")}
             bus.clear_history()
@@ -500,6 +500,7 @@ class Pipeline:
                 self._native_record_anchor = time.monotonic()
                 self._native_record_offset = 0
                 self._native_record_samples = {"sys": 0, "mic": 0}
+            self.capture_seen = time.monotonic()
         log.info("meeting %s started: participants=%s unknown=%s cap=%s locked=%s",
                  self.meeting_id, participants, unknown, self.cur_max_spk, self.roster_locked)
         self._pub_state()
@@ -533,7 +534,7 @@ class Pipeline:
                 self._native_record_anchor = time.monotonic()
         self._pub_state()
 
-    def end_meeting(self, expected_mid=None, by_user=False):
+    def end_meeting(self, expected_mid=None, by_user=False, cut_off=None):
         with self.lock:
             if self.state == "idle" or not self.meeting_id:
                 return None
@@ -550,7 +551,8 @@ class Pipeline:
             buf, self.topic_buffer = self.topic_buffer, []
             ctx = {"live_since": self.live_since, "started": self.meeting_started,
                    "brief": self.cur_brief, "last_topic": self.last_topic,
-                   "roster": set(self.roster), "cap": self.cur_max_spk, "by_user": by_user}
+                   "roster": set(self.roster), "cap": self.cur_max_spk,
+                   "by_user": by_user, "cut_off": cut_off}
             self.ended_ctx[mid] = ctx
             self.archiving_ids.add(mid)
             self._pause_started = None
@@ -570,11 +572,12 @@ class Pipeline:
 
     def _archive(self, mid, buf, snap, ctx, transcription_done):
         self.llm.set_meeting_ctx(mid)
-        no_speech = False  # ended on its own without a word: not to be reported as a success
+        warning = None  # why it ended on its own, said instead of "saved"
         try:
             transcription_done.wait()
-            no_speech = not ctx["by_user"] and not db.query_one(
-                "SELECT 1 x FROM utterances WHERE meeting_id=? LIMIT 1", (mid,))
+            if not ctx["by_user"]:
+                heard = db.query_one("SELECT 1 x FROM utterances WHERE meeting_id=? LIMIT 1", (mid,))
+                warning = ctx["cut_off"] if heard or ctx["cut_off"] == "stalled" else "no_speech"
             if self.llm.available and buf:
                 try:
                     self._summarize(mid, buf, brief=ctx["brief"], last_topic=ctx["last_topic"])
@@ -635,14 +638,14 @@ class Pipeline:
             if idle_now:
                 self.speakers.purge_unnamed()
             bus.publish({"type": "meeting_done", "meeting_id": mid, "title": title,
-                         "no_speech": no_speech}, store=False)
+                         "warning": warning}, store=False)
             log.info("meeting %s archived", mid)
         except Exception:
             log.exception("archive failed for meeting %s", mid)
             db.execute("""UPDATE meetings SET status='done', ended_at=COALESCE(ended_at, ?)
                           WHERE id=? AND status='live'""", (db.now(), mid))
             bus.publish({"type": "meeting_done", "meeting_id": mid, "title": "",
-                         "no_speech": no_speech}, store=False)
+                         "warning": warning}, store=False)
         finally:
             self.llm.set_meeting_ctx(None)
             self.archiving_ids.discard(mid)
@@ -1107,7 +1110,7 @@ class Pipeline:
                     continue
                 mid = self.meeting_id
                 if self.capture_seen is not None and time.monotonic() - self.capture_seen > 45:
-                    if self.end_meeting(expected_mid=mid):
+                    if self.end_meeting(expected_mid=mid, cut_off="interrupted"):
                         bus.publish({"type": "notice", "text": "audio_lost"}, store=False)
                     continue
                 mins = float(config.get("auto_end_min") or 0)

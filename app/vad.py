@@ -35,8 +35,8 @@ def _load_silero():
 def preload():
     """Load what the first meeting would otherwise wait for.
 
-    Importing the detector brings in torch, which takes seconds. A browser queues
-    audio while the meeting is starting and gives the meeting up after five.
+    Importing the detector brings in torch, which takes seconds, or a minute on a
+    busy computer. A meeting that waits for it can be given up as lost.
     """
     loader = _load_silero()
     if not loader:

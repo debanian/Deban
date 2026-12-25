@@ -51,7 +51,7 @@ class DesktopCapture:
         except Exception:
             if not stop.is_set():
                 log.exception("Native audio capture failed")
-                if self.pipeline.end_meeting(expected_mid=meeting_id):
+                if self.pipeline.end_meeting(expected_mid=meeting_id, cut_off="interrupted"):
                     bus.publish({"type": "notice", "text": "audio_lost"}, store=False)
         finally:
             self.stop(meeting_id)
