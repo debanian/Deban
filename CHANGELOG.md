@@ -13,6 +13,7 @@
   Deban cannot bring an emptied file back. If you exported a backup archive (.deban) before it happened, the old text is inside: the archive is a zip file with `settings/glossary.txt` and `settings/profile.yaml`. Importing it does not overwrite the emptied files, so open them and copy the text into Settings. Version 1.0.3 saves both as UTF-8 and still reads files saved earlier. A file that cannot be read is kept as it is, and Settings says so.
 
   One thing is as before: a glossary or expertise list written by 1.0.2 or earlier and then moved to a Windows with another system language (for example from Simplified Chinese to Japanese) may be read as the wrong characters without any warning, so look at it before you save.
+- **macOS: exporting, downloading, adding files and importing a backup now work.** In 1.0.2 and earlier the Mac app could not save or choose files. Exporting a meeting as Markdown or SRT, or downloading a recording or a document, replaced the app with the file itself, with no way back except quitting Deban, and saved nothing. “Download .deban archive”, “Upload” and importing an archive did nothing, so the Mac app could not make a backup. These now open the system’s Save and Open windows, and you choose where a file goes.
 - Saving recordings is off by default for new installations. Existing installations keep their current behavior.
 - Before a meeting starts, Deban asks you to confirm that everyone taking part knows and agrees. You can turn the reminder off and on again in Settings.
 - Speaker recognition (voiceprints) now needs your agreement first, including on existing installations. Without it no voiceprints are extracted, saved or compared; saved ones are kept. You can delete the voiceprint of your own voice.
@@ -39,6 +40,10 @@
 - Settings shows the space used by database backups and can delete them. After you confirm once, only the two newest copies made before a database upgrade are kept.
 - Text and Markdown files saved as UTF-8, UTF-16 with a byte order mark, Shift_JIS or GB18030 are read the same way on macOS and Windows. A file whose encoding cannot be told is not added; save it as UTF-8. If a file added earlier shows garbled characters, delete it and add it again.
 - Western European, Traditional Chinese and Korean text files that are not UTF-8 are now asked to be saved as UTF-8 first. Very short files can still be read wrongly without a message.
+
+### Known issues
+
+- macOS app: clicking a cited document on an alert card during a meeting still does nothing, because the card asks for a new window. The same citation in History opens inside the app.
 
 ## 1.0.2
 
