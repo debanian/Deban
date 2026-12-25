@@ -190,7 +190,10 @@ def update(patch: dict):
                 continue
             cfg[k] = v
             disk[k] = v
-        _config_path().write_text(json.dumps(disk, ensure_ascii=True, indent=2), encoding="utf-8")
+        # While the earlier data has no copy, its settings file is part of what
+        # must stay as it is (the page saves its language as soon as it opens).
+        if not hold_defaults:
+            _config_path().write_text(json.dumps(disk, ensure_ascii=True, indent=2), encoding="utf-8")
     return cfg
 
 

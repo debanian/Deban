@@ -17,7 +17,7 @@ from .engine.rules import RuleEngine
 from .engine.reasoning import ReasoningEngine, alerts_wanted, out_name, tr_name
 from .events import bus
 from .llm import LLM
-from .logging_setup import describe
+from .logging_setup import describe, remove_old_logs
 from .recorder import Recorder
 from .speakers import SpeakerStore, SELF, SPK_MIN_DUR
 
@@ -202,31 +202,47 @@ class Pipeline:
         self.speaker_recognition_error = ""
         self.boot_error = None
         self._retry_lock = threading.Lock()
+        self.upgrading_since = None  # while the copy of earlier data is being made
         self.tidying = False  # rewriting the database once; it can take minutes
 
     def boot(self):
         threading.Thread(target=self.llm.verify_saved, daemon=True).start()
         threading.Thread(target=self._boot_guarded, daemon=True).start()
 
-    def retry_after_backup_failed(self):
-        with self._retry_lock:
-            if (self.boot_error or {}).get("code") != "backup_failed":
-                return
-            copied = upgrade_backup.attempt()
-            upgrade_backup.report(log)
-            if not copied:
-                self.boot_error.update(reason=upgrade_backup.failure.reason, need=upgrade_backup.failure.need)
-                return
-            # Nothing was read or written while it failed; do both now.
+    def _keep_earlier_data(self):
+        """True once there is a copy; until then nothing is read or changed."""
+        self.upgrading_since = time.time()
+        try:
+            self._pub_state()
+            if not upgrade_backup.attempt():
+                upgrade_backup.report(log)
+                return False
+            # What waited for the copy.
             config.reload()
             self.cur_mic = bool(config.get("mic_enabled"))
             self.speakers.reload()
             self.speakers._load_self()
+            remove_old_logs()
+            upgrade_backup.report(log)  # after the old logs have gone
+        finally:
+            self.upgrading_since = None
+        self._pub_state()
+        return True
+
+    def retry_after_backup_failed(self):
+        with self._retry_lock:
+            if (self.boot_error or {}).get("code") != "backup_failed":
+                return
+            if not self._keep_earlier_data():
+                self.boot_error.update(reason=upgrade_backup.failure.reason, need=upgrade_backup.failure.need)
+                return
             self.boot_error = None
             self.boot()
 
     def _boot_guarded(self):
         try:
+            if upgrade_backup.waiting and not self._keep_earlier_data():
+                raise upgrade_backup.failure
             self._boot()
         except Exception as e:
             log.exception("boot failed")
@@ -439,6 +455,7 @@ class Pipeline:
                 "ai_notice_pending": self.llm.notice_pending,
                 "ready": self.can_record, "asr_loading": self.asr_loading, "asr_error": self.asr_error,
                 "boot_error": self.boot_error, "llm_on": self.llm.available, "tidying": self.tidying,
+                "upgrading_since": self.upgrading_since,
                 "undeleted": erased_files.count(),
                 "started_at": self.meeting_started,
                 "title": self.live_title(),
@@ -921,6 +938,7 @@ class Pipeline:
     def _pub_state(self):
         bus.publish({"type": "state", "mode": self.state, "ready": self.can_record, "asr_loading": self.asr_loading, "asr_error": self.asr_error,
                      "boot_error": self.boot_error, "tidying": self.tidying,
+                     "upgrading_since": self.upgrading_since,
                      "undeleted": erased_files.count(),
                      "meeting_id": self.meeting_id, "llm_on": self.llm.available,
                      "ai_notice_pending": self.llm.notice_pending,

@@ -101,6 +101,11 @@ def remove_old_logs():
     marker = DATA_DIR / "logs-cleared"
     if marker.exists():
         return
+    # This process may be writing one already (the copy of earlier data is made
+    # after logging starts): let go of it; it is opened again at the next line.
+    for handler in logging.getLogger().handlers:
+        if isinstance(handler, logging.FileHandler):
+            handler.close()
     try:
         for path in DATA_DIR.glob("app.log*"):
             path.unlink(missing_ok=True)

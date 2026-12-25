@@ -1,9 +1,11 @@
 """The copy kept before 1.0.3 changes data an earlier version wrote."""
+import os
 import pathlib
+import subprocess
 import tempfile
 import unittest
 
-from test_data_layer import run
+from test_data_layer import PY, ROOT, run
 
 # Data as an earlier version left it: its tables are today's without the columns
 # added since, so the first open by this version alters them.
@@ -135,6 +137,9 @@ started = []
 pipeline.boot = lambda: started.append(1)
 pipeline._boot_guarded()
 error = client.get("/api/status").json()["boot_error"]
+# What the page does as soon as it opens.
+shown_language = client.post("/api/settings", json={"ui_lang": "ja"}).json()["ui_lang"]
+client.post("/api/desktop/onboarding", json={})
 still = client.post("/api/boot/retry").json()["boot_error"]
 subprocess.Popen = lambda args, **kw: opened.append(args)
 import os
@@ -145,7 +150,7 @@ left = sorted(p.name for p in (data / "backups").glob("*"))
 full.clear()
 retried = client.post("/api/boot/retry").json()["boot_error"]
 print(json.dumps({
-    "error": error, "still": still["code"], "shown": shown, "opened": len(opened), "unchanged": unchanged,
+    "error": error, "shown_language": shown_language, "still": still["code"], "shown": shown, "opened": len(opened), "unchanged": unchanged,
     "left": left, "retried": retried, "started": len(started), "count": len(copies()),
     "known": list(pipeline.speakers.names.values()),
     "after": client.post("/api/boot/open-data-folder").status_code,
@@ -154,6 +159,7 @@ print(json.dumps({
         self.assertEqual([out["error"]["code"], out["error"]["reason"]], ["backup_failed", "space"])
         self.assertGreater(out["error"]["need"], 100 * 1024 * 1024)
         self.assertEqual(out["still"], "backup_failed")
+        self.assertEqual(out["shown_language"], "ja")   # in this run only: the file is unchanged
         self.assertEqual([out["shown"], out["opened"], out["after"]], [200, 1, 404])
         self.assertTrue(out["unchanged"])   # database, settings: byte for byte; nothing new beside them
         self.assertEqual(out["left"], [])
@@ -165,7 +171,13 @@ print(json.dumps({
 import main, uvicorn
 (data / "app.log").write_text("earlier line\\n", encoding="utf-8")
 before = (data / "database.sqlite").read_bytes()
-uvicorn.run = lambda *a, **kw: None
+def serve(*args, **kwargs):          # stands for the running service, until the start-up has ended
+    from app.pipeline import pipeline
+    for _ in range(600):
+        if pipeline.boot_error:
+            return
+        time.sleep(0.05)
+uvicorn.run = serve
 import socket
 socket.socket.connect_ex = lambda self, address: 1
 main.main()
@@ -176,6 +188,71 @@ print(json.dumps({"kept": log.startswith("earlier line"), "said": "could not kee
                   "unchanged": (data / "database.sqlite").read_bytes() == before}))
 """)
         self.assertEqual(out, {"kept": True, "said": True, "marker": False, "defaults": False, "unchanged": True})
+
+    def test_the_service_answers_while_the_copy_is_made(self):
+        out = self.run_app(SEEDED + """
+import threading
+real_keep, go = upgrade_backup.keep, threading.Event()
+def slow_keep():
+    go.wait(60)
+    return real_keep()
+upgrade_backup.keep = slow_keep
+(data / "app.log").write_text("earlier line\\n", encoding="utf-8")
+before = (data / "database.sqlite").read_bytes()
+upgrade_backup.wait()                # as the start-up does when there is something to copy
+from fastapi.testclient import TestClient
+from app.server import app, pipeline
+client = TestClient(app, base_url="http://127.0.0.1:8765")
+pipeline._boot = lambda: None
+boot = threading.Thread(target=pipeline._boot_guarded)
+boot.start()
+while client.get("/api/status").json()["upgrading_since"] is None:
+    time.sleep(0.05)
+try:
+    db.query("SELECT 1 FROM meetings")
+    refused = None
+except upgrade_backup.BackupFailed as error:
+    refused = error.reason
+during = {"untouched": (data / "database.sqlite").read_bytes() == before,
+          "log": (data / "app.log").read_text(encoding="utf-8"), "record_audio": config.get("record_audio")}
+go.set()
+boot.join(60)
+status = client.get("/api/status").json()
+print(json.dumps({"refused": refused, "during": during, "since": status["upgrading_since"], "error": status["boot_error"],
+                  "record_audio": config.get("record_audio"), "known": list(pipeline.speakers.names.values()),
+                  "old_log": (data / "app.log").exists(), "marker": (data / "logs-cleared").exists(),
+                  "count": len(copies())}))
+""")
+        self.assertEqual(out["refused"], "busy")
+        self.assertEqual(out["during"], {"untouched": True, "log": "earlier line\n", "record_audio": False})
+        self.assertEqual([out["since"], out["error"], out["record_audio"], out["known"]], [None, None, True, ["デバン"]])
+        self.assertEqual([out["old_log"], out["marker"], out["count"]], [False, True, 1])
+
+    def test_a_copy_cut_off_half_way_is_cleared_away_and_made_again(self):
+        with tempfile.TemporaryDirectory() as data_dir:
+            data = pathlib.Path(data_dir)
+            run(SEEDED + "print('{}')", data)
+            before = (data / "database.sqlite").read_bytes()
+            # The process is killed once the database is in the working folder.
+            killed = subprocess.run([PY, "-c", """
+import os, shutil
+from app import upgrade_backup
+def die(*args):
+    os.kill(os.getpid(), 9)
+upgrade_backup._counts = die
+upgrade_backup.attempt()
+"""], cwd=ROOT, env={**os.environ, "MC_DATA_DIR": str(data)}, capture_output=True, timeout=60)
+            self.assertNotEqual(killed.returncode, 0)
+            self.assertEqual([p.name for p in (data / "backups").glob("*")], [".before-upgrade-work"])
+            self.assertTrue(list((data / "backups" / ".before-upgrade-work").glob("database.sqlite*")))
+            self.assertEqual((data / "database.sqlite").read_bytes(), before)
+            out = run(OLD + """
+upgrade_backup.attempt()
+print(json.dumps({"left": sorted(p.name for p in (data / "backups").glob("*")),
+                  "said": len(said(data / "backups" / copies()[0] / "database.sqlite"))}))
+""", data)
+            self.assertEqual([len(out["left"]), out["said"]], [1, 2])
+            self.assertTrue(out["left"][0].startswith("before-1.0.3-"))
 
     def test_a_database_that_cannot_be_read_is_left_as_it_is(self):
         out = self.run_app(OLD + """
