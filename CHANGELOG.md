@@ -21,6 +21,9 @@
 - The log no longer contains meeting text, speaker names or AI answers. Logs written by earlier versions are deleted the first time this version starts.
 - When every alert type is turned off, nothing is sent to the AI provider to judge alerts.
 - Telemetry of the bundled Hugging Face library is turned off.
+- A meeting that ends on its own without a single line of speech is no longer reported as saved. A warning to check system permissions and audio devices stays on screen; the macOS app adds a button that opens the Screen & System Audio Recording settings, also found in Settings.
+- A web meeting no longer ends when the computer is busy for more than five seconds: the page keeps the audio and waits about 30 seconds. If it has to give up, or desktop audio capture stops, the reason stays on screen instead of “Previous meeting archived”.
+- The first meeting after installing or starting Deban no longer waits for the speech detector to load, which in the web app could end that meeting right away. It now loads while the speech model is being prepared.
 - Erasing from Recently deleted now overwrites the data in the database file and also removes what follow-up meetings carried over, quoted excerpts and saved meeting briefs. A brief that another meeting also uses is kept. The first start of this version clears what earlier erasing left behind, where that can be told for certain, and rewrites the database, which can take a few minutes with a lot of history. Imported meetings now point at the right documents and meetings in their sources.
 - Meetings erased for good before the upgrade may have left their automatically saved meeting brief (named 会议简介 with date and time) in the document library. Deban cannot tell for certain which briefs those are, so it keeps them; delete them yourself.
 - Erasing a document no longer deletes the file of the same document uploaded again, and restoring a meeting brings back your commitments and missed alerts.
