@@ -93,7 +93,7 @@ _PROMPTS = {
 }
 
 
-def translate(llm, texts, target, names=(), timeout=20.0):
+def translate(llm, texts, target, names=(), timeout=45.0):
     """One translation request for all `texts`; "" where no usable translation came back."""
     out = [""] * len(texts)
     if not texts:
@@ -101,7 +101,8 @@ def translate(llm, texts, target, names=(), timeout=20.0):
     system = _PROMPTS.get(target, _PROMPTS["en"]).format(language=_LANGUAGE.get(target, "English"))
     user = json.dumps({"items": [{"n": n, "text": t} for n, t in enumerate(texts, 1)]}, ensure_ascii=False)
     try:
-        data = llm.chat_json(system, user, max_tokens=min(3000, 300 + 200 * len(texts)), timeout=timeout,
+        # Room to spare: a model that reasons first spends the limit on that and returns nothing.
+        data = llm.chat_json(system, user, max_tokens=min(6000, 2000 + 300 * len(texts)), timeout=timeout,
                              role="translation")
         for item in (data or {}).get("items") or []:
             n = int(item.get("n")) - 1
