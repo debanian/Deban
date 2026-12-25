@@ -22,7 +22,8 @@ def system(encoding):
 def client():
     from fastapi.testclient import TestClient
     from app.server import app
-    return TestClient(app, base_url="http://127.0.0.1:8765")
+    return TestClient(app, base_url="http://127.0.0.1:8765",
+                      headers={"Authorization": "Bearer " + __import__("app.access").access.token()})
 def leftovers():
     return sorted(p.name for p in config.DATA_DIR.glob("*.tmp"))
 """
