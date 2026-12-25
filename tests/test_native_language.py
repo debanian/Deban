@@ -140,6 +140,21 @@ print(json.dumps({{target: [t for t, want in items.items() if native_text.writte
 """)
         self.assertEqual(out, {target: [] for target in CASES})
 
+    def test_glossary_words_do_not_turn_japanese_into_chinese(self):
+        out = self.run_app("""
+from app.context import glossary
+glossary.save(["には", "です", "は", "が", "します", "金曜日", "具体的", "オルカ基盤", "Orca", "サイロ"])
+names = pipeline.reasoning._names()
+japanese = ["具体的には今日中です", "具体的には明日中です。", "基本的には問題です"]
+print(json.dumps({"passed": [t for t in japanese for target in ("zh", "zh-Hant")
+                             if native_text.written_in(t, target, names)],
+                  "names": [t for t in glossary.load() if t in names],
+                  "one_kana": [t for t in ("資料は私的には無理",) if native_text.written_in(t, "zh", ["は"])]}))
+""")
+        self.assertEqual(out["passed"], [])
+        self.assertEqual(out["names"], ["Orca", "サイロ"])
+        self.assertEqual(out["one_kana"], [])
+
     def test_its_log_lines_keep_their_numbers(self):
         # A logger the formatter does not know has its arguments removed.
         out = self.run_app("""
