@@ -26,6 +26,7 @@
 - Text and Markdown files saved as UTF-8, UTF-16 with a byte order mark, Shift_JIS or GB18030 are read the same way on macOS and Windows. A file whose encoding cannot be told is not added; save it as UTF-8. If a file added earlier shows garbled characters, delete it and add it again.
 - Western European, Traditional Chinese and Korean text files that are not UTF-8 are now asked to be saved as UTF-8 first. Very short files can still be read wrongly without a message.
 - Text files in ISO-2022-JP, an older Japanese email encoding, are not detected: they are added with unreadable text and no message. Save them as UTF-8 first.
+- Known issue: if the data folder has been moved or copied, or `MC_DATA_DIR` changed, an exported archive can be missing recordings and the original files of documents, with no error on export or import. After exporting, open the archive (it is a zip file) and check that `recordings/` and `contexts/files/` are there, if you have recordings or documents.
 
 ## 1.0.2
 

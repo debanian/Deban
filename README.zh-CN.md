@@ -208,9 +208,9 @@ Key 以明文保存在数据目录的 `ai-connection.json` 里。在 macOS 上�
 
 ## 数据和迁移
 
-默认数据目录为 `~/.local/share/deban`。设置了 `$XDG_DATA_HOME` 时，使用 `$XDG_DATA_HOME/deban`。Windows 上默认是 `C:\Users\<你的用户名>\.local\share\deban`。macOS 上这是隐藏目录，在访达里用“前往”→“前往文件夹”粘贴路径打开。正在使用的路径显示在**设置 → 数据与备份**里。也可以设置 `MC_DATA_DIR` 指定其他目录。后端日志文件名为 `app.log`，只记录编号、数量和耗时，不记录会议内容。
+默认数据目录为 `~/.local/share/deban`。设置了 `$XDG_DATA_HOME` 时，使用 `$XDG_DATA_HOME/deban`。Windows 上默认是 `C:\Users\<你的用户名>\.local\share\deban`。macOS 上这是隐藏目录，在访达里用“前往”→“前往文件夹”粘贴路径打开。正在使用的路径显示在**设置 → 数据与备份**里。也可以设置 `MC_DATA_DIR` 指定其他目录。后端日志文件名为 `app.log`，只记录编号、数量和耗时，不记录会议内容。如果搬动或复制过数据目录，或换了 `MC_DATA_DIR`，导出的 `.deban` 归档可能不含录音和资料原件，导出和导入都不会报错。导出后请打开归档（它是一个 zip 文件），有录音或资料的话确认里面有 `recordings/` 和 `contexts/files/`。
 
-从旧版 Deban Meeting 迁移时，先在旧版下载 `.deban` 归档，再通过**设置 → 数据与备份**导入。导入会按会议去重。归档不包含 API Key 和 AI 连接设置。
+从旧版 Deban Meeting 迁移时，先在旧版下载 `.deban` 归档，再通过**设置 → 数据与备份**导入。导入会按会议去重。归档不包含 API Key 和 AI 连接设置。用归档换机迁移之前，请打开它确认有 `recordings/` 和 `contexts/files/`：数据目录搬动或复制过、或换了 `MC_DATA_DIR` 时，它们可能缺失而没有任何报错。
 
 参见[更新日志](CHANGELOG.md)和[第三方声明](THIRD_PARTY_NOTICES.md)。
 

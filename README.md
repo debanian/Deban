@@ -208,9 +208,9 @@ At start-up Deban Meeting may also finish the summary of a meeting that was not 
 
 ## Data and migration
 
-Data is stored under `~/.local/share/deban` by default, or under `$XDG_DATA_HOME/deban` when set. On Windows the default is `C:\Users\<your name>\.local\share\deban`. On macOS the folder is hidden: in Finder, choose **Go → Go to Folder** and paste the path. **Settings → Data & backup** shows the path in use. Set `MC_DATA_DIR` to use another directory. The backend log is named `app.log`; it records ids, counts and timings, not meeting content.
+Data is stored under `~/.local/share/deban` by default, or under `$XDG_DATA_HOME/deban` when set. On Windows the default is `C:\Users\<your name>\.local\share\deban`. On macOS the folder is hidden: in Finder, choose **Go → Go to Folder** and paste the path. **Settings → Data & backup** shows the path in use. Set `MC_DATA_DIR` to use another directory. The backend log is named `app.log`; it records ids, counts and timings, not meeting content. If the data folder has been moved or copied, or `MC_DATA_DIR` changed, an exported `.deban` archive can be missing recordings and the original files of documents, with no error on export or import. After exporting, open the archive (it is a zip file) and check that `recordings/` and `contexts/files/` are there, if you have recordings or documents.
 
-To move data from an earlier Deban Meeting installation, download a `.deban` archive from the previous installation and import it under **Settings → Data & backup**. Imports deduplicate meetings. API keys and AI connection settings are excluded from archives.
+To move data from an earlier Deban Meeting installation, download a `.deban` archive from the previous installation and import it under **Settings → Data & backup**. Imports deduplicate meetings. API keys and AI connection settings are excluded from archives. Before relying on an archive to move to another computer, open it and check `recordings/` and `contexts/files/`: after the data folder was moved or copied, or `MC_DATA_DIR` changed, they can be missing without any error.
 
 See the [changelog](CHANGELOG.md) and [third-party notices](THIRD_PARTY_NOTICES.md).
 
