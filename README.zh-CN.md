@@ -1,4 +1,9 @@
 > 这份说明写的是还没发布的 1.0.3。现在能下载的是 1.0.2，部分数据的处理方式不同，见[隐私政策](https://deban.app/privacy)。
+>
+> **1.0.0–1.0.2 的已知问题**
+>
+> - 开着保存录音时，请先点 **结束会议**，等出现“上一场会议已归档 ✓”后再退出（Mac 按 Command–Q，Windows 在托盘里点 **Quit Deban**），否则这场会议的录音会丢失。接了 AI 服务时要多等一会儿。
+> - Mac 版目前不能把字幕导出为 Markdown 或 SRT，不能下载 `.deban` 归档、上传参考文件，也不能导入归档。1.0.3 会修好；换电脑或删除旧数据之前，请先等 1.0.3。
 
 <h1 align="center"><img src="ui/public/icon-mark.png" alt="" width="48" align="absmiddle"> Deban</h1>
 
