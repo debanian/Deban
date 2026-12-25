@@ -2,6 +2,7 @@
 
 ## 1.0.3
 
+- **Security: fixed a problem with access control of the service Deban runs on your computer. Updating is all you need to do.** Details: [GHSA-9cqj-4g4h-jqrx](https://github.com/debanian/Deban/security/advisories/GHSA-9cqj-4g4h-jqrx). If you run Deban from source, open the link printed in the terminal.
 - The meeting app is now called Deban Meeting. The app appears as “Deban” once installed.
 - **Please check your glossary and your expertise list after upgrading (Settings → Profile). Version 1.0.2 and earlier could empty them.** Both were saved in the computer's system encoding. Where that is not UTF-8, as on a Japanese, Chinese or English Windows, saving a character the encoding cannot hold left the whole file empty, including everything saved before. For example:
   - Japanese system (code page 932): Simplified Chinese such as 数据库, é or ü, or a dash – —
