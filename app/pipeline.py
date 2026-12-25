@@ -9,7 +9,7 @@ import time
 
 import numpy as np
 
-from . import config, consent, db, erase, erased_files, explain, localization, meetings
+from . import config, consent, db, erase, erased_files, explain, localization, meetings, native_text
 from .asr import ASR, GREETING_RE as _GREETING_RE, STOCK_RE as _STOCK_RE
 from .audio.base import SAMPLE_RATE
 from .context import glossary
@@ -377,6 +377,7 @@ class Pipeline:
                 title = (db.query_one("SELECT title FROM meetings WHERE id=?", (mid,)) or {}).get("title") or ""
                 bus.publish({"type": "meeting_done", "meeting_id": mid, "title": title}, store=False)
                 log.info("orphan meeting %s: summaries recovered (%d points, %d todos)", mid, len(summary), len(todos))
+                self._translate_summary_later(mid)
             except Exception:
                 log.exception("orphan %s: recovery failed", mid)
             finally:
@@ -632,6 +633,7 @@ class Pipeline:
                 self.speakers.purge_unnamed()
             bus.publish({"type": "meeting_done", "meeting_id": mid, "title": title}, store=False)
             log.info("meeting %s archived", mid)
+            self._translate_summary_later(mid)
         except Exception:
             log.exception("archive failed for meeting %s", mid)
             db.execute("""UPDATE meetings SET status='done', ended_at=COALESCE(ended_at, ?)
@@ -1068,6 +1070,7 @@ class Pipeline:
         if not data:
             return [], [], []
         valid = {u["id"] for u in utts}
+        names = self.reasoning._names()
         def norm(items):
             out = []
             for it in (items or []):
@@ -1085,13 +1088,53 @@ class Pipeline:
                 if src and src != text:
                     item["src"] = src
                 meaning = str(it.get("native") or "").strip()
-                if native and meaning:
+                if native and native_text.written_in(meaning, native, names):
                     item["native"] = meaning[:600]
                 if it.get("owner"):
                     item["owner"] = str(it.get("owner"))[:30]
                 out.append(item)
             return [x for x in out if x["text"]]
         return norm(data.get("summary")), norm(data.get("todos")), norm(data.get("decisions"))
+
+    def _translate_summary_later(self, mid):
+        if explain.native_language() and self.llm.available:
+            threading.Thread(target=self._translate_summary, args=(mid,), daemon=True,
+                             name="summary-translate").start()
+
+    def _translate_summary(self, mid, batch=8):
+        """The meeting is saved and shown first. Points without a usable
+        explanation are then translated a few at a time and added to it."""
+        native = explain.native_language()
+        fields = ("summary", "decisions", "todos")
+        columns = "SELECT summary, decisions, todos FROM meetings WHERE id=?"
+        try:
+            self.llm.set_meeting_ctx(mid)
+            saved = db.query_one(columns, (mid,)) or {}
+            wanted = list(dict.fromkeys(
+                item["text"] for field in fields for item in json.loads(saved.get(field) or "[]")
+                if item.get("text") and not item.get("native")))
+            for start in range(0, len(wanted), batch):
+                texts = wanted[start:start + batch]
+                got = native_text.translate(self.llm, texts, native, self.reasoning._names(), timeout=60.0)
+                meanings = {text: meaning for text, meaning in zip(texts, got) if meaning}
+                row = db.query_one(columns, (mid,))
+                if not row:  # deleted meanwhile
+                    return
+                if not meanings:
+                    continue
+                values = []
+                for field in fields:
+                    items = json.loads(row.get(field) or "[]")
+                    for item in items:
+                        if not item.get("native") and item.get("text") in meanings:
+                            item["native"] = meanings[item["text"]]
+                    values.append(db.to_json(items))
+                db.execute("UPDATE meetings SET summary=?, decisions=?, todos=? WHERE id=?", (*values, mid))
+                bus.publish({"type": "meeting_updated", "meeting_id": mid}, store=False)
+        except Exception as e:
+            log.warning("summary translation failed for meeting %s: %s", mid, describe(e))
+        finally:
+            self.llm.set_meeting_ctx(None)
 
     def _auto_end_loop(self):
         while True:
@@ -1495,7 +1538,9 @@ class Pipeline:
         try:
             replies = self.reasoning.expand_stances(iv_id)
             if replies and mid == self.meeting_id:
-                bus.publish({"type": "intervention_update", "iv_id": iv_id, "uid": uid, "replies": replies})
+                self.reasoning.publish_replies(iv_id, uid)
+            if replies:
+                self.reasoning.complete_meanings(iv_id, uid)
         except Exception as e:
             log.warning("expand stances failed for #%s: %s", iv_id, describe(e))
 
