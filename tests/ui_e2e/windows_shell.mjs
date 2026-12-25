@@ -28,17 +28,38 @@ const app = spawn(exe, [], {
   stdio: 'ignore',
 })
 
+const hide = (text) => text.replace(/code=[0-9a-f]{8,}/g, 'code=…')
+const seen = { connected: 0, pages: new Set(), error: '' }
+
+// What to look at when the window does not get there.
+const diagnose = () => {
+  const run = (command) => {
+    try { return execFileSync('powershell', ['-NoProfile', '-Command', command], { encoding: 'utf8' }) } catch (e) { return String(e) }
+  }
+  console.log('app exit code:', app.exitCode)
+  console.log('debugging port connections:', seen.connected, 'pages:', [...seen.pages].map(hide), 'last error:', seen.error.split('\n')[0])
+  console.log(run("Get-CimInstance Win32_Process | Where-Object Name -match 'deban|python|webview2' | Select-Object ProcessId,ParentProcessId,Name | Format-Table | Out-String"))
+  console.log(run("Get-NetTCPConnection -State Listen -LocalAddress 127.0.0.1 -ErrorAction SilentlyContinue | Select-Object LocalPort,OwningProcess | Format-Table | Out-String"))
+  console.log(run("Get-CimInstance Win32_Process -Filter \"Name='msedgewebview2.exe'\" | Select-Object -First 1 -ExpandProperty CommandLine"))
+  const log = join(process.env.LOCALAPPDATA, 'Deban', 'logs', 'backend.log')
+  console.log('backend.log:', existsSync(log) ? hide(readFileSync(log, 'utf8')).split('\n').slice(-40).join('\n') : 'missing')
+}
+
 const findPage = async () => {
-  for (let i = 0; i < 300; i++) {
-    assert.equal(app.exitCode, null, 'the app exited')
+  for (let i = 0; i < 240; i++) {
+    if (app.exitCode !== null) break
     try {
-      const browser = await chromium.connectOverCDP('http://127.0.0.1:9222')
-      const page = browser.contexts().flatMap((c) => c.pages()).find((p) => /^http:\/\/127\.0\.0\.1:\d+\//.test(p.url()))
-      if (page && new URL(page.url()).pathname === '/') return page
+      const browser = await chromium.connectOverCDP('http://127.0.0.1:9222', { timeout: 5000 })
+      seen.connected += 1
+      const pages = browser.contexts().flatMap((c) => c.pages())
+      pages.forEach((p) => seen.pages.add(p.url()))
+      const page = pages.find((p) => /^http:\/\/127\.0\.0\.1:\d+\/$/.test(p.url()))
+      if (page) return page
       await browser.close()
-    } catch {}
+    } catch (e) { seen.error = String(e) }
     await sleep(1000)
   }
+  diagnose()
   throw new Error('the window never loaded the local service')
 }
 
