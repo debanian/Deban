@@ -37,6 +37,7 @@ class BackupFailed(Exception):
 failure = None  # what stopped the last attempt, until one succeeds
 made = None     # the copy this run made
 waiting = False  # the start-up still has to make it; nobody else may, meanwhile
+unusable = False  # damaged so far that the app cannot work with it: it is not opened
 _attempting = threading.Lock()
 
 
@@ -123,6 +124,23 @@ def _write_checked_copy(parts, name, work):
         return False
 
 
+def _readable(path):
+    """Whether the list of tables and the meetings can still be read. Without them
+    there is nothing to show and no meeting can be started."""
+    try:
+        db = sqlite3.connect(path)
+        try:
+            tables = {row[2] for row in db.execute("SELECT * FROM sqlite_master WHERE type='table'").fetchall()}
+            if "meetings" not in tables:
+                return False
+            db.execute("SELECT * FROM meetings").fetchall()
+            return True
+        finally:
+            db.close()
+    except sqlite3.Error:
+        return False
+
+
 def _same_as_is_copy(parts):
     """A damaged database is looked at again at each start until it has been
     changed; one copy of the same bytes is enough."""
@@ -135,6 +153,8 @@ def _same_as_is_copy(parts):
 
 def keep():
     """Returns the folder made, or None when there was nothing to keep."""
+    global unusable
+    unusable = False
     database = config.DATA_DIR / "database.sqlite"
     if _nothing_to_keep(database):
         return None
@@ -154,6 +174,7 @@ def keep():
         if sound is None:
             return None
         if not sound:
+            unusable = not _readable(work / database.name)  # asked of the working files
             same = _same_as_is_copy(parts)
             if same:
                 return same

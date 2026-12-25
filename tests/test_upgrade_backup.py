@@ -56,12 +56,15 @@ con = connect(); fill(con); con.close()
 
 # The start-up as the app runs it, without the model or the background threads.
 BOOT = """
-import threading
+import os, threading
 upgrade_backup.wait()                # before anything reads the database, as main.py does
 from fastapi.testclient import TestClient
 from app.server import app, pipeline
 client = TestClient(app, base_url="http://127.0.0.1:8765", raise_server_exceptions=False)
 pipeline.prepare_models = lambda: None
+import subprocess
+subprocess.Popen = lambda args, **kw: None      # no file manager window while testing
+os.startfile = lambda path: None
 def boot():
     start, threading.Thread.start = threading.Thread.start, lambda self: None
     try:
@@ -319,7 +322,7 @@ print(json.dumps({"left": sorted(p.name for p in (data / "backups").glob("*")),
 
     def test_damaged_data_is_kept_byte_for_byte_and_the_app_starts(self):
         # The page a table or index starts on is overwritten.
-        for name, history in (("by_start", 200), ("utterances", 500), ("meetings", 500), ("speakers", 500)):
+        for name, history in (("by_start", 200), ("utterances", 500), ("speakers", 500)):
             with self.subTest(damaged=name):
                 out = self.run_app(DAMAGED % name)
                 self.assertEqual(out["error"], None, out)
@@ -329,6 +332,39 @@ print(json.dumps({"left": sorted(p.name for p in (data / "backups").glob("*")),
                 self.assertTrue(out["said"])
                 self.assertEqual(out["history"], history, out)
                 self.assertEqual(out["again"], 1)   # one copy, however often it is looked at
+
+    def test_data_the_app_cannot_work_with_is_not_opened(self):
+        # The end of the file cut off, less than a page left, the list of tables
+        # or the meetings unreadable.
+        for case in ("tail", "half a page", "list of tables", "meetings"):
+            with self.subTest(case):
+                out = self.run_app(SEEDED + """
+con = connect()
+now = time.time()
+con.executemany("INSERT INTO utterances (meeting_id, speaker_id, start_time, ts, text) VALUES (1,1,?,?,?)",
+                [(i, now, "長い会議の発言" * 5) for i in range(400)])
+con.commit()
+page = con.execute("SELECT rootpage FROM sqlite_master WHERE name='meetings'").fetchone()[0]
+size = con.execute("PRAGMA page_size").fetchone()[0]
+con.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+con.close()
+database = data / "database.sqlite"
+good = database.read_bytes()
+at = (page - 1) * size
+broken = {"tail": good[:len(good) * 7 // 10], "half a page": good[:size // 2],
+          "list of tables": good[:100] + bytes(400) + good[500:],
+          "meetings": good[:at] + bytes(64) + good[at + 64:]}[%r]
+database.write_bytes(broken)
+""" % case + BOOT + """
+error = boot()
+folder = data / "backups" / copies()[0]
+print(json.dumps({"code": (error or {}).get("code"), "damaged": (error or {}).get("damaged"), "ready": pipeline.ready,
+                  "shown": client.post("/api/boot/open-data-folder").status_code,
+                  "unchanged": database.read_bytes() == broken,
+                  "identical": (folder / "database.sqlite").read_bytes() == broken, "count": len(copies())}))
+""")
+                self.assertEqual(out, {"code": "db_error", "damaged": True, "ready": False, "shown": 200,
+                                       "unchanged": True, "identical": True, "count": 1})
 
     def test_what_is_not_a_database_at_all_is_left_alone_and_said(self):
         out = self.run_app(OLD + BOOT + """
