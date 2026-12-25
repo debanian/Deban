@@ -122,7 +122,7 @@ Deleting the app does not delete your meetings. They are in the [data folder](#d
 1. Right-click the Deban icon in the notification area and choose **Quit Deban**.
 2. Open **Settings → Apps → Installed apps**, find Deban and choose **Uninstall**. The **Delete the application data** box in the uninstaller does not delete your meetings.
 3. To delete your data, delete `%USERPROFILE%\.local\share\deban`.
-4. Logs and window data may remain in `%LOCALAPPDATA%\Deban` and `%LOCALAPPDATA%\ai.deban.desktop`. Delete both folders.
+4. Logs and window data may remain in `%LOCALAPPDATA%\Deban-Desktop` and `%LOCALAPPDATA%\ai.deban.desktop`. Delete both folders if you want nothing left. `%LOCALAPPDATA%\Deban` may hold meetings from the Deban released before November 2026. Check what is in it before you delete it.
 
 ## Desktop builds
 

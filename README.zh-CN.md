@@ -122,7 +122,7 @@ uv run --frozen python main.py
 1. 右键通知区域里的 Deban 图标，选 **Quit Deban**。
 2. 打开“设置”→“应用”→“安装的应用”，找到 Deban 并卸载。卸载程序里的“删除应用程序数据”勾选框不会删除会议数据。
 3. 要删除数据，删掉 `%USERPROFILE%\.local\share\deban`。
-4. `%LOCALAPPDATA%\Deban` 和 `%LOCALAPPDATA%\ai.deban.desktop` 里可能留有日志和窗口数据，把这两个文件夹也删掉。
+4. `%LOCALAPPDATA%\Deban-Desktop` 和 `%LOCALAPPDATA%\ai.deban.desktop` 里可能还有日志和窗口数据。想清干净，就把这两个文件夹也删掉。`%LOCALAPPDATA%\Deban` 里可能有 2026 年 11 月以前发布的 Deban 的会议，删除前请先看看里面有什么。
 
 ## 桌面版构建
 
