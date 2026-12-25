@@ -4,6 +4,7 @@ import { T, onLangChange } from './i18n.js'
 import { api, post } from './api.js'
 import { prepareCapture } from './capture.js'
 import { confirmBeforeStart, aiNotice } from './consent.js'
+import { macBridge, openScreenRecordingSettings } from './macShell.js'
 import Live from './views/Live.jsx'
 import History from './views/History.jsx'
 import Library from './views/Library.jsx'
@@ -104,6 +105,7 @@ export default function App() {
     setLiveTitle(v)
   }
   const [toast, setToast] = useState('')
+  const [warning, setWarning] = useState(null)  // why the last meeting ended on its own
   const [rosterTick, setRosterTick] = useState(0)
   const [histTick, setHistTick] = useState(0)
   const [histOpenId, setHistOpenId] = useState(null)
@@ -175,8 +177,14 @@ export default function App() {
           setHistTick((t) => t + 1)
           break
         case 'meeting_done':
-          setToast(T('archivedDone'))
-          setTimeout(() => setToast(''), 4000)
+          if (ev.warning) {
+            // A warning that stays, instead of saying it was saved.
+            setWarning((known) => known === 'stalled' ? known : ev.warning)  // the page saw the cause itself
+            setToast('')
+          } else {
+            setToast(T('archivedDone'))
+            setTimeout(() => setToast(''), 4000)
+          }
           setHistTick((t) => t + 1)
           break
         case 'notice':
@@ -307,10 +315,13 @@ export default function App() {
         }
         const mid = result.meeting_id
         startMeetingRef.current = mid
-        capture.current = candidate.start(mid, () => {
+        setWarning(null)
+        capture.current = candidate.start(mid, (reason) => {
           capture.current = null
           startMeetingRef.current = null
-          void post(`/meeting/${mid}/capture-ended`, {}, { quiet: true })
+          const stalled = reason === 'stalled'
+          if (stalled) setWarning(reason)  // shown even if the server does not answer
+          void post(`/meeting/${mid}/capture-ended${stalled ? '?stalled=true' : ''}`, {}, { quiet: true })
         })
         setView('live')
       } catch (error) {
@@ -439,6 +450,11 @@ export default function App() {
           </span>
         </header>
         <main className="view">
+          {warning && <div className="live-notice warn" role="alert" data-notice="ended-early" data-reason={warning}>
+            {T(`ended_${warning}`)}
+            {warning !== 'stalled' && macBridge() && <>{' '}<button onClick={() => openScreenRecordingSettings().catch(() => flash('desktopPermissionError'))}>{T('openSystemSettings')}</button></>}
+            {' '}<button className="ghost" onClick={() => setWarning(null)} aria-label={T('close')}><IcX size={13} /></button>
+          </div>}
           {asrError && <div className="live-notice">{T('modelFailed')}
             {' '}<button onClick={async () => { setAsrError(''); await post('/models/prepare', {}) }}>{T('fatalRetry')}</button>
           </div>}

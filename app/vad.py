@@ -32,6 +32,25 @@ def _load_silero():
     return _silero_cls
 
 
+def preload():
+    """Load what the first meeting would otherwise wait for.
+
+    Importing the detector brings in torch, which takes seconds, or a minute on a
+    busy computer. A meeting that waits for it can be given up as lost.
+    """
+    loader = _load_silero()
+    if not loader:
+        return
+    try:
+        import torch
+        model = loader()
+        with torch.no_grad():
+            for _ in range(3):  # the first calls of a scripted model are the slow ones
+                model(torch.zeros(FRAME), SAMPLE_RATE)
+    except Exception as e:
+        log.warning("silero-vad warm-up failed: %s", describe(e))
+
+
 class ChannelVAD:
     def __init__(self, channel, on_segment, is_recording, *, silence_end=SILENCE_END, max_segment=MAX_SEGMENT):
         self.channel = channel
