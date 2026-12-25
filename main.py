@@ -1,7 +1,9 @@
+import logging
+import os
 import socket
 import sys
 
-from app import config, localization
+from app import config, localization, shell
 from app.logging_setup import remove_old_logs, setup
 
 
@@ -9,7 +11,19 @@ def main():
     config.ensure_dirs()
     from app.instance import InstanceLock
     instance = InstanceLock(config.DATA_DIR)
-    if not instance.acquire():
+    running = []  # the pipeline, once it can be recording
+    if shell.from_app():
+        def quit_now():
+            for pipeline in running:
+                pipeline.shutdown()
+            # What matters is on disk. Closing connections and unloading the speech
+            # libraries would only keep the person waiting.
+            logging.shutdown()
+            os._exit(0)
+
+        shell.when_told_to_quit(quit_now)
+        shell.acquire_when_free(instance, config.load()["port"])
+    elif not instance.acquire():
         setup().error("Deban is already using this data directory.")
         sys.exit(1)
     remove_old_logs()  # only with the lock held: no other instance is writing
@@ -22,6 +36,7 @@ def main():
     from app.pipeline import pipeline
     from app.server import app
     import uvicorn
+    running.append(pipeline)
     pipeline.boot()
     log.info("http://127.0.0.1:%s", cfg["port"])
     try:

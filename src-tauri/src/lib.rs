@@ -2,7 +2,7 @@ mod backend;
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
-use std::sync::atomic::{AtomicU16, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU16, Ordering};
 use std::time::Duration;
 
 use tauri::{
@@ -107,6 +107,59 @@ fn splash_text(lang: &str) -> (&'static str, &'static str) {
     }
 }
 
+// The question while a meeting is still being processed, its title, and the word for saving.
+fn quit_text(lang: &str) -> (&'static str, &'static str, &'static str) {
+    match lang {
+        "zh" => ("会议还在整理", "现在退出，录音和转写会保留；总结在下次打开 Deban 时补做。现在退出吗？", "正在保存录音…"),
+        "zh-Hant" => ("會議還在整理", "現在結束，錄音和逐字稿會保留；摘要在下次開啟 Deban 時補做。現在結束嗎？", "正在儲存錄音…"),
+        "ja" => ("会議の処理がまだ終わっていません", "今終了しても、録音と文字起こしは保存されます。要約は次に Deban を開いたときに作成します。終了しますか？", "録音を保存しています…"),
+        _ => ("The meeting is still being processed", "If you quit now, the recording and transcript are kept. The summary will be made the next time Deban opens. Quit now?", "Saving the recording…"),
+    }
+}
+
+/// Tray "Quit", the menu item and the only way to close the app: asks first if an
+/// ended meeting is still being processed, then waits while the backend saves.
+fn quit_after_saving(app: &tauri::AppHandle, shared: SharedBackend, port: u16) {
+    static QUITTING: AtomicBool = AtomicBool::new(false);
+    if QUITTING.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let (title, question, saving) = quit_text(&splash_language());
+        if port != 0 && backend::archiving(port) {
+            let answer = rfd::MessageDialog::new()
+                .set_title(title)
+                .set_description(question)
+                .set_buttons(rfd::MessageButtons::YesNo)
+                .show();
+            if answer != rfd::MessageDialogResult::Yes {
+                QUITTING.store(false, Ordering::Release);
+                return;
+            }
+        }
+        let running = shared.lock().unwrap().take();
+        let (done, saved) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            if let Some(mut be) = running {
+                be.stop();
+            }
+            let _ = done.send(());
+        });
+        if saved.recv_timeout(Duration::from_millis(700)).is_err() {
+            show_main_window(&app);
+            if let Some(window) = app.get_webview_window("main") {
+                let text = serde_json::to_string(saving).unwrap_or_else(|_| "\"\"".into());
+                let _ = window.eval(&format!(
+                    "const d = document.createElement('div'); d.textContent = {text}; d.style.cssText = 'position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;background:#fff;color:#334;font:16px Segoe UI,sans-serif'; document.body.appendChild(d)"
+                ));
+            }
+            let _ = saved.recv();
+        }
+        app.exit(0);
+    });
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     // The macOS launcher has an equivalent flock guard. On Windows this mutex
@@ -128,14 +181,16 @@ pub fn run() {
             let show = MenuItem::with_id(app, "show", "Show Deban", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Quit Deban", true, None::<&str>)?;
             let tray_menu = Menu::with_items(app, &[&show, &quit])?;
+            let quit_backend = Arc::clone(&shared_for_setup);
+            let quit_port = Arc::clone(&backend_port);
             TrayIconBuilder::with_id("deban-tray")
                 .icon(app.default_window_icon().expect("missing app icon").clone())
                 .tooltip("Deban")
                 .menu(&tray_menu)
                 .show_menu_on_left_click(false)
-                .on_menu_event(|app, event| match event.id().as_ref() {
+                .on_menu_event(move |app, event| match event.id().as_ref() {
                     "show" => show_main_window(app),
-                    "quit" => app.exit(0),
+                    "quit" => quit_after_saving(app, Arc::clone(&quit_backend), quit_port.load(Ordering::Acquire)),
                     _ => {}
                 })
                 .on_tray_icon_event(|tray, event| {

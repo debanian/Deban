@@ -67,6 +67,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     private var webview: WKWebView!
     private let files = FilePanels()
     private var backend: Process?
+    private var quitting: QuitAfterSaving?
     private var capture: NativeAudioCapture?
     private var fifo: URL?
     private var port: UInt16 = 0
@@ -150,6 +151,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         env["MC_AUDIO_FIFO"] = pipe.path
         env["PYTHONNOUSERSITE"] = "1"
         env["PYTHONDONTWRITEBYTECODE"] = "1"
+        quitting = QuitAfterSaving(service: process, environment: &env)
         process.environment = env
         try process.run()
         backend = process
@@ -288,9 +290,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         return true
     }
 
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        quitting?.shouldTerminate(port: port) ?? .terminateNow
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
         capture?.stop()
-        if backend?.isRunning == true { backend?.terminate() }
         if let fifo { try? FileManager.default.removeItem(at: fifo) }
     }
 }

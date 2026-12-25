@@ -162,6 +162,10 @@ class Pipeline:
         self.suggest_votes = {}
         self.suggest_done = set()
         self.archiving_ids = set()
+        self.on_disk = {}  # ended meeting -> set once its recording and lines are written
+        self.quitting = False
+        self._quit_lock = threading.Lock()
+        self._ai_check = None
         self.meeting_terms = []
         self.meeting_rules = []
         self.last_contrib_eval = 0.0
@@ -204,7 +208,8 @@ class Pipeline:
         self.tidying = False  # rewriting the database once; it can take minutes
 
     def boot(self):
-        threading.Thread(target=self.llm.verify_saved, daemon=True).start()
+        self._ai_check = threading.Thread(target=self.llm.verify_saved, daemon=True)
+        self._ai_check.start()
         threading.Thread(target=self._boot_guarded, daemon=True).start()
 
     def _boot_guarded(self):
@@ -334,11 +339,14 @@ class Pipeline:
         threading.Thread(target=run, daemon=True, name="models-prepare").start()
 
     def _recover_orphans(self, mids):
+        if self._ai_check:
+            self._ai_check.join(60)  # asked too early, the connection looks unusable
         if not self.llm.available:
             log.warning("orphan meetings %s: LLM unavailable, skipping summaries", mids)
             return
         for mid in mids:
             self.archiving_ids.add(mid)
+            self._pub_state()
             self.llm.set_meeting_ctx(mid)
             try:
                 last = db.query_one("SELECT id, end_ts FROM topics WHERE meeting_id=? ORDER BY id DESC LIMIT 1", (mid,))
@@ -383,6 +391,7 @@ class Pipeline:
                 log.exception("orphan %s: recovery failed", mid)
             finally:
                 self.archiving_ids.discard(mid)
+                self._pub_state()
                 self.llm.set_meeting_ctx(None)
 
     def disp(self, spk, mid=None):
@@ -430,7 +439,7 @@ class Pipeline:
                       participants=None, record=None, unknown=0, translate=None,
                       context_prios=None, prev_meeting_id=None, mic=None):
         with self.lock:
-            if self.state != "idle":
+            if self.state != "idle" or self.quitting:
                 return None
             self.cur_translate = bool(config.get("translate_default")) if translate is None else bool(translate)
             self.cur_mic = bool(config.get("mic_enabled")) if mic is None else bool(mic)
@@ -556,6 +565,7 @@ class Pipeline:
                    "by_user": by_user, "cut_off": cut_off}
             self.ended_ctx[mid] = ctx
             self.archiving_ids.add(mid)
+            self.on_disk[mid] = threading.Event()
             self._pause_started = None
             self.meeting_terms = []
             self.meeting_rules = []
@@ -570,6 +580,33 @@ class Pipeline:
         bus.publish({"type": "notice", "text": "archiving"}, store=False)
         threading.Thread(target=self._archive, args=(mid, buf, snap, ctx, transcription_done), daemon=True).start()
         return mid
+
+    # For recognising the last lines when quitting; the recording is written before that.
+    QUIT_WAIT_SEC = 120
+
+    def shutdown(self):
+        """Before the process exits. Ends the meeting and returns once every ended
+        meeting's recording and lines are on disk. No AI answer is waited for: a
+        meeting not finished here is summarized at the next start."""
+        with self._quit_lock:
+            if self.quitting:
+                return
+            self.quitting = True
+            self.end_meeting(by_user=True)
+            deadline = time.monotonic() + self.QUIT_WAIT_SEC
+            for mid in list(self.archiving_ids):
+                on_disk, ctx = self.on_disk.get(mid), self.ended_ctx.get(mid)
+                try:
+                    if on_disk is None:
+                        # A summary being recovered at this start: recover it again next time.
+                        db.execute("UPDATE meetings SET status='live' WHERE id=?", (mid,))
+                    elif on_disk.wait(max(0, deadline - time.monotonic())) and ctx:
+                        # Or the next start would call it a meeting that did not end normally.
+                        title = self._fallback_title(datetime.datetime.fromtimestamp(ctx["started"]))
+                        db.execute("UPDATE meetings SET title=? WHERE id=? AND (title='' OR title IS NULL)",
+                                   (title, mid))
+                except Exception:
+                    log.exception("could not finish saving meeting %s before quitting", mid)
 
     def _archive(self, mid, buf, snap, ctx, transcription_done):
         self.llm.set_meeting_ctx(mid)
@@ -594,6 +631,7 @@ class Pipeline:
                     audio_path = path
                     db.execute("UPDATE meetings SET audio_path=? WHERE id=?", (path, mid))
             transcription_done.wait()
+            self.on_disk[mid].set()
             if not ctx["by_user"]:
                 heard = db.query_one("SELECT 1 x FROM utterances WHERE meeting_id=? LIMIT 1", (mid,))
                 warning = ctx["cut_off"] if heard or ctx["cut_off"] == "stalled" else "no_speech"
@@ -655,6 +693,8 @@ class Pipeline:
             self.llm.set_meeting_ctx(None)
             self.archiving_ids.discard(mid)
             self.ended_ctx.pop(mid, None)
+            self.on_disk[mid].set()  # also when it failed: there is nothing left to wait for
+            self._pub_state()
 
     def bind_speaker(self, src_id: int, dst_id: int):
         if dst_id not in self.bind_backup:
@@ -904,7 +944,7 @@ class Pipeline:
     def _pub_state(self):
         bus.publish({"type": "state", "mode": self.state, "ready": self.can_record, "asr_loading": self.asr_loading, "asr_error": self.asr_error,
                      "boot_error": self.boot_error, "tidying": self.tidying,
-                     "undeleted": erased_files.count(),
+                     "undeleted": erased_files.count(), "archiving": sorted(self.archiving_ids),
                      "meeting_id": self.meeting_id, "llm_on": self.llm.available,
                      "ai_notice_pending": self.llm.notice_pending,
                      "translate": self.cur_translate, "mic": self.cur_mic,

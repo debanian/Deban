@@ -1,3 +1,4 @@
+import contextlib
 import json
 import logging
 import os
@@ -22,7 +23,17 @@ from .llm import LLMUnavailable
 from .pipeline import pipeline
 
 log = logging.getLogger("server")
-app = FastAPI(title=APP_NAME)
+
+
+@contextlib.asynccontextmanager
+async def _lifespan(app):
+    yield
+    # SIGTERM and Ctrl+C. uvicorn raises the signal again once it has stopped, so
+    # nothing after it in main.py would run.
+    pipeline.shutdown()
+
+
+app = FastAPI(title=APP_NAME, lifespan=_lifespan)
 
 _PORT = config.get("port")
 ALLOWED_HOSTS = {f"127.0.0.1:{_PORT}", f"localhost:{_PORT}", "localhost:5173", "127.0.0.1:5173"}
@@ -194,7 +205,7 @@ def models_prepare():
 
 @app.get("/api/status")
 def status():
-    return {"app": APP_NAME, "version": APP_VERSION, **pipeline.snapshot()}
+    return {"app": APP_NAME, "version": APP_VERSION, "ui_lang": config.get("ui_lang"), **pipeline.snapshot()}
 
 
 class StartIn(BaseModel):
