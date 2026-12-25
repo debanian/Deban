@@ -76,11 +76,14 @@ try {
   const page = await until(() => browser.contexts()[0].pages().find((p) => p.url().startsWith('http://127.0.0.1:')),
     Boolean, 'the window never showed the local service', 180)
   page.setDefaultTimeout(60_000)
+  // Read from inside the window, with the token it was given when it opened.
+  const read = (path) => page.evaluate(async (path) => (await fetch(path, {
+    headers: { Authorization: `Bearer ${localStorage.getItem('deban_token')}` } })).json(), path)
   // Attaching takes over downloads; give them back to the app, whose save window is the thing under test.
   await (await browser.newBrowserCDPSession()).send('Browser.setDownloadBehavior', { behavior: 'default' })
   await page.locator('.start-btn').waitFor()
   const home = page.url()
-  const status = await page.evaluate(async () => (await fetch('/api/status')).json())
+  const status = await read('/api/status')
   step(`the installed app started its own backend and shows the interface (version ${status.version})`)
 
   const nav = (name) => page.locator('.navlink', { hasText: name }).click()
@@ -137,7 +140,7 @@ try {
   await settings.getByText(/Imported 0 meetings \(1 already present skipped\)/).waitFor()
   step('Settings → Import an archive reads the chosen file')
 
-  const models = await until(() => page.evaluate(async () => (await fetch('/api/models/status')).json()),
+  const models = await until(() => read('/api/models/status'),
     (m) => Object.values(m.ready || {}).length > 0 && Object.values(m.ready).every(Boolean), 'speech model not ready', 900)
   step(`the speech model downloaded and loaded on this machine (${JSON.stringify(models.ready)})`)
 
@@ -145,7 +148,7 @@ try {
   execFileSync('powershell', ['-NoProfile', '-Command', `(Get-Process -Id ${app.pid}).CloseMainWindow() | Out-Null`])
   await sleep(3000)
   assert.equal(app.exitCode, null, 'closing the window ended the program')
-  assert.equal((await page.evaluate(async () => (await fetch('/api/status')).json())).version, status.version)
+  assert.equal((await read('/api/status')).version, status.version)
   step(`closing the window keeps ${name} and its backend running`)
   console.log('all passed')
 } catch (error) {
