@@ -1,3 +1,5 @@
+> This page describes version 1.0.3, which is not released yet. The current download is 1.0.2 and handles some data differently: see the [privacy policy](https://deban.app/privacy).
+
 <h1 align="center"><img src="ui/public/icon-mark.png" alt="" width="48" align="absmiddle"> Deban</h1>
 
 English | [简体中文](README.zh-CN.md) | [日本語](README.ja.md)
