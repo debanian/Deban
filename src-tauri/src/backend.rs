@@ -100,7 +100,9 @@ fn log_file_path() -> Result<PathBuf, String> {
         .map(PathBuf::from)
         .or_else(|_| std::env::var("APPDATA").map(PathBuf::from))
         .map_err(|_| "LOCALAPPDATA / APPDATA not set".to_string())?;
-    let dir = base.join("Deban").join("logs");
+    // The folder the launcher already uses. %LOCALAPPDATA%\Deban belongs to the
+    // Deban released before November 2026, which keeps meetings there.
+    let dir = base.join("Deban-Desktop").join("logs");
     fs::create_dir_all(&dir).map_err(|e| format!("create log dir: {e}"))?;
     Ok(dir.join("backend.log"))
 }

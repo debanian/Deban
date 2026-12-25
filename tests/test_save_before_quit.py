@@ -147,11 +147,12 @@ class ServiceTests(unittest.TestCase):
         self.port = free_port()
         (self.data / "config.json").write_text(json.dumps({"ui_lang": "zh"}), encoding="utf-8")
 
-    def start(self, pipe=True):
+    def start(self, pipe=True, as_shipped=False):
         env = {**os.environ, "MC_DATA_DIR": str(self.data), "MC_PORT": str(self.port), "HOME": str(self.data),
                "PYTHONUTF8": "1", "MC_PARENT_PIPE": "1" if pipe else ""}
         env.pop("MC_DESKTOP_NATIVE_AUDIO", None)
-        process = subprocess.Popen([sys.executable, "-c", SERVICE, str(ROOT)], env=env, cwd=ROOT,
+        command = [str(ROOT / "main.py")] if as_shipped else ["-c", SERVICE, str(ROOT)]
+        process = subprocess.Popen([sys.executable, *command], env=env, cwd=ROOT,
                                    stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         self.addCleanup(lambda: (process.kill(), process.wait(), process.stdin and process.stdin.close()))
         return process
@@ -213,6 +214,20 @@ class ServiceTests(unittest.TestCase):
         process.send_signal(signal.SIGTERM)
         process.wait(60)
         self.assert_recording(mid)
+
+    def test_nothing_is_written_while_waiting_for_the_data(self):
+        sys.path.insert(0, str(ROOT))
+        from app.instance import InstanceLock
+        holder = InstanceLock(self.data)  # another copy, perhaps an earlier version
+        self.assertTrue(holder.acquire())
+        self.addCleanup(holder.release)
+        before = (self.data / "config.json").read_bytes()
+        process = self.start(as_shipped=True)  # the stand-in above reads the settings on import
+        self.wait_status(lambda s: s.get("waiting"))
+        self.assertEqual((self.data / "config.json").read_bytes(), before)
+        self.assertEqual(sorted(p.name for p in self.data.glob("*.json")), ["config.json"])
+        process.stdin.close()
+        self.assertEqual(process.wait(60), 0)
 
     def test_the_next_run_says_it_is_waiting_instead_of_failing(self):
         first = self.start()

@@ -218,6 +218,7 @@ export function ModalHost() {
           ))}
         </div>
         <div className="m-btns">
+          {m.extraText && <button className="ghost m-extra" data-action="modal-extra" onClick={() => close('extra')}>{m.extraText}</button>}
           <button className="ghost" onClick={cancel}>{T('cancel')}</button>
           <button className={m.danger ? 'danger' : 'primary'} onClick={ok} disabled={m.type === 'split' && !cutOk}>
             {m.okText || (m.danger ? T('del') : T('ok'))}

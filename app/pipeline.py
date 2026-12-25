@@ -9,7 +9,7 @@ import time
 
 import numpy as np
 
-from . import answers, config, consent, db, erase, erased_files, explain, localization, meetings, native_text
+from . import answers, config, consent, db, erase, erased_files, explain, localization, meetings, native_text, upgrade_backup
 from .asr import ASR, GREETING_RE as _GREETING_RE, STOCK_RE as _STOCK_RE
 from .audio.base import SAMPLE_RATE
 from .context import glossary
@@ -17,7 +17,7 @@ from .engine.rules import RuleEngine
 from .engine.reasoning import ReasoningEngine, alerts_wanted, out_name, tr_name
 from .events import bus
 from .llm import LLM, LLMUnavailable
-from .logging_setup import describe
+from .logging_setup import describe, remove_old_logs
 from .recorder import Recorder
 from .speakers import SpeakerStore, SELF, SPK_MIN_DUR
 
@@ -203,6 +203,8 @@ class Pipeline:
         self.speaker_recognition_ready = False
         self.speaker_recognition_error = ""
         self.boot_error = None
+        self._retry_lock = threading.Lock()
+        self.upgrading_since = None  # while the copy of earlier data is being made
         self.tidying = False  # rewriting the database once; it can take minutes
 
     def boot(self):
@@ -210,18 +212,62 @@ class Pipeline:
         self._ai_check.start()
         threading.Thread(target=self._boot_guarded, daemon=True).start()
 
+    def _keep_earlier_data(self):
+        """True once there is a copy; until then nothing is read or changed."""
+        self.upgrading_since = time.time()
+        try:
+            self._pub_state()
+            if not upgrade_backup.attempt():
+                upgrade_backup.report(log)
+                return False
+            # What waited for the copy.
+            config.reload()
+            self.cur_mic = bool(config.get("mic_enabled"))
+            self.speakers.reload()
+            self.speakers._load_self()
+            remove_old_logs()
+            upgrade_backup.report(log)  # after the old logs have gone
+        finally:
+            self.upgrading_since = None
+        self._pub_state()
+        return True
+
+    def retry_after_backup_failed(self):
+        with self._retry_lock:
+            if (self.boot_error or {}).get("code") != "backup_failed":
+                return
+            try:
+                copied = self._keep_earlier_data()
+            except Exception as e:  # copied, and then the data could not be opened
+                self._start_up_failed(e)
+                return
+            if not copied:
+                self.boot_error.update(reason=upgrade_backup.failure.reason, need=upgrade_backup.failure.need)
+                return
+            self.boot_error = None
+            self.boot()
+
+    def _start_up_failed(self, e):
+        log.exception("boot failed")
+        self.boot_error = {"code": db.classify_error(e), "detail": str(e)[:300]}
+        if isinstance(e, upgrade_backup.BackupFailed):
+            self.boot_error.update(reason=e.reason, need=e.need)
+        elif upgrade_backup.data_is_damaged():
+            self.boot_error["damaged"] = True
+        self.asr_loading = False
+        try:
+            self._pub_state()
+            bus.publish({"type": "fatal", **self.boot_error}, store=False)
+        except Exception:
+            pass
+
     def _boot_guarded(self):
         try:
+            if upgrade_backup.waiting and not self._keep_earlier_data():
+                raise upgrade_backup.failure
             self._boot()
         except Exception as e:
-            log.exception("boot failed")
-            self.boot_error = {"code": db.classify_error(e), "detail": str(e)[:300]}
-            self.asr_loading = False
-            try:
-                self._pub_state()
-                bus.publish({"type": "fatal", **self.boot_error}, store=False)
-            except Exception:
-                pass
+            self._start_up_failed(e)
 
     def _clean_up_once(self):
         if not erase.needs_clean_up():
@@ -247,8 +293,8 @@ class Pipeline:
         db.finish_scrub()
         self._pub_state()
 
-    def _boot(self):
-        orphans = []
+    def _close_left_open(self, orphans):
+        """Meetings still marked live: Deban went away in the middle of them."""
         for m in db.query("SELECT id, started_at FROM meetings WHERE status='live'"):
             last = db.query_one(
                 "SELECT MAX(ts) t FROM utterances WHERE meeting_id=?", (m["id"],))
@@ -266,7 +312,11 @@ class Pipeline:
                           WHERE id=?""", (ended, ended - m["started_at"], m["id"]))
             orphans.append(m["id"])
             log.info("recovered orphan meeting %s (%d utterances)", m["id"], n)
-        self.speakers.purge_unnamed()
+
+    def _boot(self):
+        orphans = []
+        db.carry_on_if_damaged(lambda: self._close_left_open(orphans))
+        db.carry_on_if_damaged(self.speakers.purge_unnamed)
         try:
             from . import memory as _mem0
             _mem0.backfill_people()
@@ -426,7 +476,7 @@ class Pipeline:
                 "ai_notice_pending": self.llm.notice_pending,
                 "ready": self.can_record, "asr_loading": self.asr_loading, "asr_error": self.asr_error,
                 "boot_error": self.boot_error, "llm_on": self.llm.available, "llm_error": self.llm.check_error,
-                "tidying": self.tidying,
+                "tidying": self.tidying, "upgrading_since": self.upgrading_since,
                 "undeleted": erased_files.count(),
                 "started_at": self.meeting_started,
                 "title": self.live_title(),
@@ -946,6 +996,7 @@ class Pipeline:
     def _pub_state(self):
         bus.publish({"type": "state", "mode": self.state, "ready": self.can_record, "asr_loading": self.asr_loading, "asr_error": self.asr_error,
                      "boot_error": self.boot_error, "tidying": self.tidying,
+                     "upgrading_since": self.upgrading_since,
                      "undeleted": erased_files.count(), "archiving": sorted(self.archiving_ids),
                      "meeting_id": self.meeting_id, "llm_on": self.llm.available, "llm_error": self.llm.check_error,
                      "ai_notice_pending": self.llm.notice_pending,

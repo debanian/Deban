@@ -6,7 +6,8 @@ import { IcLive } from '../components/Icons.jsx'
 
 export default function Home({ mode, ctl, goHistory, llmOn, llmError, aiPending }) {
   const [list, setList] = useState([])
-  useEffect(() => { api('/history').then((r) => setList(r || [])) }, [mode])
+  const [loaded, setLoaded] = useState(null)  // "no meetings" only once that is known; false: unreadable
+  useEffect(() => { api('/history').then((r) => { if (r) setList(r); setLoaded((was) => Boolean(r) || was === true) }) }, [mode])
 
   return (
     <div className="home">
@@ -17,7 +18,7 @@ export default function Home({ mode, ctl, goHistory, llmOn, llmError, aiPending 
         </div>
         <div className="card recent-card">
           <h3>{T('recentMeetings')}</h3>
-          {list.length === 0 && <div className="empty">{T('noMeetings')}</div>}
+          {list.length === 0 && <div className="empty">{T(loaded ? 'noMeetings' : loaded === false ? 'historyFailed' : 'historyLoading')}</div>}
           {list.slice(0, 7).map((m) => (
             <div className="mtg-row" key={m.id} onClick={() => goHistory(m.id)}>
               <div className="ic"><IcLive size={16} /></div>
