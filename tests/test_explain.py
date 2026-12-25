@@ -12,7 +12,7 @@ import unittest
 from test_data_layer import run
 
 PRELUDE = """
-import datetime, json, time
+import datetime, json, threading, time
 import httpx
 from app import config, consent, db, explain
 from app.events import bus
@@ -70,6 +70,13 @@ def alert():
     return pipeline.reasoning.evaluate(mid, uid, "デバンさん、資料の確認はいつですか", 0, [], [], lane="name")
 def events(kind):
     return [e for e in bus._history if e["type"] == kind]
+def suggestions():
+    # An explanation that is missing or in the wrong language is translated in a
+    # request of its own; these are all the other requests.
+    for thread in threading.enumerate():
+        if thread.name == "explain-translate":
+            thread.join(10)
+    return [r for r in requests if not r["messages"][-1]["content"].startswith('{"items"')]
 def row():
     r = db.query_one("SELECT ask_native, replies FROM interventions ORDER BY id DESC LIMIT 1")
     return [r["ask_native"], json.loads(r["replies"])["neutral"]]
@@ -178,7 +185,7 @@ def broken(request):
     return httpx.Response(200, headers={"content-type": "text/event-stream"}, stream=Broken())
 pipeline.llm._client = httpx.Client(transport=httpx.MockTransport(broken))
 ev = alert()
-print(json.dumps({"count": len(requests), "shown": bool(ev), "alerts": len(events("intervention"))}))
+print(json.dumps({"count": len(suggestions()), "shown": bool(ev), "alerts": len(events("intervention"))}))
 """)
         self.assertEqual(out, {"count": 1, "shown": True, "alerts": 1})
 
@@ -214,6 +221,7 @@ print(json.dumps(out))
         out = self.run_app("""
 config.update({"ui_lang": "en"})
 ev = alert()
+suggestions()
 del requests[:]
 reply["mode"] = "plain"
 reply["content"] = {"positive": {"guide": "g", "src": SRC, "meaning": "Let me check and get back to you.", "ruby": RUBY},
@@ -403,13 +411,15 @@ for ui in ("zh", "zh-Hant", "ja", "en"):
     for meeting in ("ja", "zh", "en"):
         config.update({"ui_lang": ui, "src_lang": meeting})
         rule = NO_COMMITMENT[ui].format(example=HOLDING_REPLY[meeting])
+        suggestions()
         del requests[:]
         reply["content"] = {**ORIGINAL, "stance": "neutral"}
         ev = alert()
+        suggestions()
         reply["content"] = {}
         pipeline.reasoning.expand_stances(ev["iv_id"])
         pipeline.reasoning.refine(ev["iv_id"], "positive")
-        out[f"{ui}/{meeting}"] = [rule in r["messages"][0]["content"] for r in requests]
+        out[f"{ui}/{meeting}"] = [rule in r["messages"][0]["content"] for r in suggestions()]
 print(json.dumps(out))
 """)
         self.assertEqual(out, {key: [True, True, True] for key in out})
