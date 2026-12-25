@@ -76,8 +76,12 @@ for parent, name in cases:
             except Exception as error:
                 bad.append(f"{label}: {type(error).__name__}")
                 continue
-            # "NONE" is the only way an answer says no, and no shape here says it.
-            if not ev:
+            # Without a verdict or a confidence a topic trigger does not interrupt.
+            quiet = lane != "name" and parent is None and (name == "type" or (name == "confidence" and shape != "number"))
+            if quiet:
+                if ev:
+                    bad.append(f"{label}: a card for a topic without verdict or confidence")
+            elif not ev:
                 bad.append(f"{label}: no card")
             elif any(mark in shown(ev) for mark in ("['", "{'", "[object")):
                 bad.append(f"{label}: a list or object reached the card")
@@ -95,13 +99,26 @@ def outcome(content, lane="question+keyword"):
     return ev["kind"] if ev else "none"
 bare = {"confidence": 0.9, "why": "w"}
 print(json.dumps({"no": outcome({**ALERT, "type": "NONE"}), "lower case no": outcome({**ALERT, "type": "none"}),
-                  "nothing but remarks": outcome(bare), "no type, a question": outcome({**bare, "question": "q"}),
-                  "no type, low confidence": outcome({"question": "q", "confidence": 0.01}),
-                  "unreadable confidence": outcome({**ALERT, "type": "CONSIDER", "confidence": "normal"})}))
+                  "nothing but remarks": outcome(bare)}))
 """)
-        self.assertEqual(out, {"no": "none", "lower case no": "none", "nothing but remarks": "failed",
-                               "no type, a question": "CONSIDER", "no type, low confidence": "CONSIDER",
-                               "unreadable confidence": "CONSIDER"})
+        self.assertEqual(out, {"no": "none", "lower case no": "none", "nothing but remarks": "failed"})
+
+    def test_no_verdict_interrupts_only_someone_spoken_to(self):
+        out = self.run_app("""
+def outcome(content, lane):
+    ev = alert(content, lane)
+    return ev["kind"] if ev else "none"
+no_type = {"question": "q", "reply_src": "はい。", "confidence": 0.99, "situation": "problem"}
+out = {lane: outcome(no_type, lane) for lane in ("name", "name_fuzzy", "user_rule", "topic_keyword", "problem", "question+keyword", "scan")}
+out["logged"] = [[r["lane"], r["reason"]] for r in db.query("SELECT lane, reason FROM near_misses ORDER BY id")]
+unsure = {**ALERT, "type": "CONSIDER", "confidence": "normal"}
+out["unsure"] = [outcome(unsure, "name_fuzzy"), outcome(unsure, "question+keyword")]
+print(json.dumps(out))
+""")
+        self.assertEqual([out[k] for k in ("name", "name_fuzzy", "user_rule")], ["RESPOND", "CONSIDER", "RESPOND"])
+        self.assertEqual([out[k] for k in ("topic_keyword", "problem", "question+keyword", "scan")], ["none"] * 4)
+        self.assertEqual(out["logged"], [[lane, "no_verdict"] for lane in ("topic_keyword", "problem", "question+keyword", "scan")])
+        self.assertEqual(out["unsure"], ["CONSIDER", "none"])
 
     def test_one_bad_entry_costs_only_itself(self):
         out = self.run_app("""
