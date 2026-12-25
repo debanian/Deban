@@ -33,10 +33,17 @@ def read(path):
 
 def write(path, text):
     """Replace the file in one step, so that an interrupted write leaves the old one."""
-    temporary = path.with_name(path.name + ".tmp")  # one a failure left is reused next time
+    temporary = path.with_name(path.name + ".tmp")  # one a killed process left is reused next time
     with _writing:
-        with open(temporary, "w", encoding="utf-8") as handle:
-            handle.write(text)
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.replace(temporary, path)
+        try:
+            with open(temporary, "w", encoding="utf-8") as handle:
+                handle.write(text)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(temporary, path)
+        except BaseException:
+            try:
+                temporary.unlink(missing_ok=True)  # it holds the user's names and terms
+            except OSError:
+                pass  # the write's own failure is the one to report
+            raise

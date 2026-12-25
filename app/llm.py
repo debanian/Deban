@@ -106,6 +106,7 @@ class LLM:
         self._path = config.DATA_DIR / "ai-connection.json"
         self.connection = None
         self._valid = False
+        self.check_error = ""  # why the last connection check failed: a fixed code, never text from the provider
         self._no_stream = None
         try:
             self.connection = _connection(json.loads(self._path.read_text(encoding="utf-8")))
@@ -131,7 +132,10 @@ class LLM:
 
     def settings(self):
         connection = self.connection
-        return {**connection.public(), "available": self.available} if connection else {"configured": False, "has_key": False, "available": False}
+        if not connection:
+            return {"configured": False, "has_key": False, "available": False}
+        failed = {"check_error": self.check_error} if self.check_error else {}
+        return {**connection.public(), "available": self.available, **failed}
 
     def save(self, data):
         with self._lock:
@@ -149,6 +153,7 @@ class LLM:
                     temp_path.unlink(missing_ok=True)
             self.connection = connection
             self._valid = True
+            self.check_error = ""
             return self.settings()
 
     def clear(self):
@@ -156,17 +161,19 @@ class LLM:
             self._path.unlink(missing_ok=True)
             self.connection = None
             self._valid = False
+            self.check_error = ""
 
     def test(self, data):
         current = self.connection
         connection = _connection(data, current)
         try:
             self._test_connection(connection)
-        except LLMUnavailable:
+        except LLMUnavailable as error:
             if current is not None and connection == current:
                 with self._lock:
                     if self.connection is current:
                         self._valid = False
+                        self.check_error = str(error)
                 from .pipeline import pipeline
                 pipeline._pub_state()
             raise
@@ -174,6 +181,7 @@ class LLM:
             with self._lock:
                 if self.connection is current:
                     self._valid = True
+                    self.check_error = ""
             from .pipeline import pipeline
             pipeline._pub_state()
 
@@ -190,13 +198,14 @@ class LLM:
             return
         try:
             self._test_connection(connection)
-            valid = True
-        except LLMUnavailable:
-            valid = False
+            valid, failure = True, ""
+        except LLMUnavailable as error:
+            valid, failure = False, str(error)
         with self._lock:
             if self.connection is not connection:
                 return
             self._valid = valid
+            self.check_error = failure
         from .pipeline import pipeline
         pipeline._pub_state()
 
@@ -378,6 +387,7 @@ class LLM:
                 with self._lock:
                     if self.connection is connection:
                         self._valid = False
+                        self.check_error = str(error)
                 from .pipeline import pipeline
                 pipeline._pub_state()
             raise
