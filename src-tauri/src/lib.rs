@@ -107,13 +107,14 @@ fn splash_text(lang: &str) -> (&'static str, &'static str) {
     }
 }
 
-// The question while a meeting is still being processed, its title, and the word for saving.
-fn quit_text(lang: &str) -> (&'static str, &'static str, &'static str) {
+// While a meeting is still being processed: title, question, the word for saving, and
+// what is added when another meeting is running.
+fn quit_text(lang: &str) -> (&'static str, &'static str, &'static str, &'static str) {
     match lang {
-        "zh" => ("会议还在整理", "现在退出，录音和转写会保留；总结在下次打开 Deban 时补做。现在退出吗？", "正在保存录音…"),
-        "zh-Hant" => ("會議還在整理", "現在結束，錄音和逐字稿會保留；摘要在下次開啟 Deban 時補做。現在結束嗎？", "正在儲存錄音…"),
-        "ja" => ("会議の処理がまだ終わっていません", "今終了しても、録音と文字起こしは保存されます。要約は次に Deban を開いたときに作成します。終了しますか？", "録音を保存しています…"),
-        _ => ("The meeting is still being processed", "If you quit now, the recording and transcript are kept. The summary will be made the next time Deban opens. Quit now?", "Saving the recording…"),
+        "zh" => ("会议还在整理", "现在退出，录音和转写会保留；总结在下次打开 Deban 时补做。现在退出吗？", "正在保存录音…", "正在开的这场会也会结束。"),
+        "zh-Hant" => ("會議還在整理", "現在結束，錄音和逐字稿會保留；摘要在下次開啟 Deban 時補做。現在結束嗎？", "正在儲存錄音…", "正在開的這場會議也會結束。"),
+        "ja" => ("会議の処理がまだ終わっていません", "今終了しても、録音と文字起こしは保存されます。要約は次に Deban を開いたときに作成します。終了しますか？", "録音を保存しています…", "現在進行中の会議も終了します。"),
+        _ => ("The meeting is still being processed", "If you quit now, the recording and transcript are kept. The summary will be made the next time Deban opens. Quit now?", "Saving the recording…", "The meeting now in progress will also end."),
     }
 }
 
@@ -126,8 +127,10 @@ fn quit_after_saving(app: &tauri::AppHandle, shared: SharedBackend, port: u16) {
     }
     let app = app.clone();
     std::thread::spawn(move || {
-        let (title, question, saving) = quit_text(&splash_language());
-        if port != 0 && backend::archiving(port) {
+        let (title, question, saving, also) = quit_text(&splash_language());
+        let (archiving, in_meeting) = if port == 0 { (false, false) } else { backend::still_busy(port) };
+        if archiving {
+            let question = if in_meeting { format!("{also}\n{question}") } else { question.to_string() };
             let answer = rfd::MessageDialog::new()
                 .set_title(title)
                 .set_description(question)

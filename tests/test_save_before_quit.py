@@ -91,6 +91,52 @@ print(json.dumps([waited, quitting.is_alive(), saved(first)[:2], saved(second)[:
         self.assertEqual(out, [True, False, [True, 4.0], [True, 4.0]])
 
 
+class DurationTests(Case):
+    def test_an_ended_meeting_keeps_its_length_whatever_happens_next(self):
+        out = self.run_app(ENDED + """
+pipeline.llm = Connected()
+def recognise():
+    while True:
+        item = pipeline.transcribe_q.get()
+        if item[0] is None:
+            item[3].set()
+threading.Thread(target=recognise, daemon=True).start()
+mid = recorded_meeting()
+pipeline.live_since -= 100  # it has been running for 100 seconds
+pipeline.topic_buffer = [{"uid": 1, "ts": time.time(), "spk": 0, "text": "a", "zh": ""}]
+pipeline.end_meeting(by_user=True)
+asked.wait(10)
+length = lambda: db.query_one("SELECT duration FROM meetings WHERE id=?", (mid,))["duration"]
+while_processing = length()
+time.sleep(3)  # waiting for the AI is no part of the meeting
+pipeline.shutdown()
+after_quit = length()
+for name in ("prepare_models", "_recover_orphans"):
+    setattr(pipeline, name, lambda *a: None)
+pipeline._boot()
+row = db.query_one("SELECT status, duration, ended_at, started_at FROM meetings WHERE id=?", (mid,))
+print(json.dumps([100 <= while_processing < 102, after_quit == while_processing, row["status"],
+                  row["duration"] == while_processing, row["ended_at"] is not None]))
+""")
+        self.assertEqual(out, [True, True, "done", True, True])
+
+    def test_a_meeting_cut_off_gets_a_length_even_with_a_title(self):
+        out = self.run_app("""
+started = time.time() - 500
+mids = []
+for title in ("", "名前を付けた会議"):
+    mid = db.insert("meetings", {"title": title, "started_at": started, "created_at": started, "status": "live", "language": "ja"})
+    db.insert("utterances", {"meeting_id": mid, "speaker_id": -1, "start_time": 1.0, "ts": started + 90, "text": "おはようございます"})
+    mids.append(mid)
+for name in ("prepare_models", "_recover_orphans"):
+    setattr(pipeline, name, lambda *a: None)
+pipeline._boot()
+rows = [db.query_one("SELECT title, duration FROM meetings WHERE id=?", (m,)) for m in mids]
+print(json.dumps([[round(r["duration"]) for r in rows], bool(rows[0]["title"]), rows[1]["title"]]))
+""")
+        self.assertEqual(out, [[90, 90], True, "名前を付けた会議"])
+
+
 class ServiceTests(unittest.TestCase):
     """main.py as the desktop app runs it: a pipe, and nothing else to end it."""
 
@@ -174,7 +220,7 @@ class ServiceTests(unittest.TestCase):
         old_port, self.port = self.port, free_port()
         second = self.start()
         status = self.wait_status(lambda s: s.get("waiting"))
-        self.assertEqual(status["message"], "正在等上一次的录音保存完")
+        self.assertEqual(status["message"], "正在等上一次的录音保存完…")
         with urllib.request.urlopen(f"http://127.0.0.1:{self.port}/", timeout=10) as page:
             self.assertIn("正在等上一次的录音保存完", page.read().decode())
         first.stdin.close()
