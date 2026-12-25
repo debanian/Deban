@@ -76,6 +76,8 @@ try {
   const page = await until(() => browser.contexts()[0].pages().find((p) => p.url().startsWith('http://127.0.0.1:')),
     Boolean, 'the window never showed the local service', 180)
   page.setDefaultTimeout(60_000)
+  // Attaching takes over downloads; give them back to the app, whose save window is the thing under test.
+  await (await browser.newBrowserCDPSession()).send('Browser.setDownloadBehavior', { behavior: 'default' })
   await page.locator('.start-btn').waitFor()
   const home = page.url()
   const status = await page.evaluate(async () => (await fetch('/api/status')).json())
