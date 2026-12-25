@@ -91,6 +91,13 @@ def no_commitment_rule():
     return text.format(example=HOLDING_REPLY.get(meeting, HOLDING_REPLY["en"]))
 
 
+def _text(value):
+    """A field asked for as one string; models often answer with a list of points."""
+    if isinstance(value, list):
+        return " ".join(v.strip() for v in value if isinstance(v, str) and v.strip())
+    return str(value or "")
+
+
 class ReasoningEngine:
     def __init__(self, llm, speakers):
         self.llm = llm
@@ -475,6 +482,8 @@ class ReasoningEngine:
                 self._log_near_miss(meeting_id, utterance_id, trigger_text, trigger_spk,
                                     lane, typ0, conf, why, reason=r, detail=d)
             return None
+        if isinstance(data.get("reply_guide"), list) and not _text(data["reply_guide"]) and not _text(data.get("reply_src")):
+            raise LLMUnavailable("no_usable_answer")  # an alert with an empty list and nothing to say
         caps = {"CONTRIBUTE": int(config.get("contribute_max_per_meeting")),
                 "ASK": int(config.get("ask_max_per_meeting"))}
         if typ in caps and self.meeting_counts.get(typ, 0) >= caps[typ]:
@@ -500,7 +509,7 @@ class ReasoningEngine:
         stance = str(data.get("stance", "neutral")).lower()
         if stance not in self.STYLES:
             stance = "neutral"
-        replies = {stance: {"guide": str(data.get("reply_guide", "")), "guide_src": str(data.get("reply_guide_src", "")),
+        replies = {stance: {"guide": _text(data.get("reply_guide")), "guide_src": _text(data.get("reply_guide_src")),
                             "src": str(data.get("reply_src", "")), "out": str(data.get("reply_out", ""))}}
         ask_native, explained = self._explanation(data, replies[stance]["src"])
         replies[stance].update(explained)
@@ -513,8 +522,8 @@ class ReasoningEngine:
             "context_src": db.to_json(ctx_src),
             "suggested_answer": str(data.get("reply_src", "")),
             "answer_explain": str(data.get("reply_out", "")),
-            "reply_guide": str(data.get("reply_guide", "")),
-            "reply_guide_src": str(data.get("reply_guide_src", "")),
+            "reply_guide": _text(data.get("reply_guide")),
+            "reply_guide_src": _text(data.get("reply_guide_src")),
             "stance": stance, "replies": db.to_json(replies),
             "sources": db.to_json(sources), "why": why, "why_src": str(data.get("why_src", "")), "lane": lane,
             "facts": db.to_json(getattr(self, "_last_facts", []) or []),
@@ -534,8 +543,8 @@ class ReasoningEngine:
               "context": [str(c) for c in data.get("context_points", [])], "context_src": ctx_src,
               "reply_src": str(data.get("reply_src", "")),
               "reply_out": str(data.get("reply_out", "")),
-              "reply_guide": str(data.get("reply_guide", "")),
-              "reply_guide_src": str(data.get("reply_guide_src", "")),
+              "reply_guide": _text(data.get("reply_guide")),
+              "reply_guide_src": _text(data.get("reply_guide_src")),
               "stance": stance, "replies": replies, "ask_native": ask_native,
               "sources": sources,
               "latency_ms": int((time.time() - t0) * 1000)}
@@ -592,7 +601,7 @@ class ReasoningEngine:
         for s in missing:
             d = data.get(s) or {}
             if d.get("src") or d.get("guide"):
-                replies[s] = {"guide": str(d.get("guide", "")), "guide_src": str(d.get("guide_src", "")),
+                replies[s] = {"guide": _text(d.get("guide")), "guide_src": _text(d.get("guide_src")),
                               "src": str(d.get("src", "")), "out": str(d.get("out", ""))}
                 if native:
                     names = [*self.speakers.known_names(), *(config.get("my_names") or []), config.get("self_name")]
@@ -621,7 +630,7 @@ class ReasoningEngine:
         data = self.llm.chat_json(sys_p, user_p, max_tokens=600, role="answer")
         if not data:
             return None
-        out = {"reply_guide": str(data.get("reply_guide", "")), "reply_src": str(data.get("reply_src", "")),
+        out = {"reply_guide": _text(data.get("reply_guide")), "reply_src": str(data.get("reply_src", "")),
                "reply_out": str(data.get("reply_out", ""))}
         db.execute("UPDATE interventions SET reply_guide=?, suggested_answer=?, answer_explain=?, user_action='refined' WHERE id=?",
                    (out["reply_guide"], out["reply_src"], out["reply_out"], iv_id))
