@@ -76,6 +76,21 @@ print(json.dumps({"nothing": alert(reply_guide=[], reply_src=""), "blanks": aler
         self.assertEqual(out["sentence only"], "")  # the suggested sentence is still worth showing
         self.assertIsNone(out["no alert"])  # "no alert needed" with empty fields is not a failure
 
+    def test_the_question_and_the_sentence_too(self):
+        out = self.run_app("""
+out = {}
+for name, value in (("list", ["はい。", "", 3, "確認します。"]), ("object", {"1": "はい。"})):
+    alert(question=value, question_src=value, reply_src=value, reply_out=value, reply_guide="g")
+    row = db.query_one("SELECT question, question_src, suggested_answer, answer_explain, replies FROM interventions ORDER BY id DESC LIMIT 1")
+    reply = json.loads(row["replies"])["neutral"]
+    out[name] = [row["question"], row["question_src"], row["suggested_answer"], row["answer_explain"], reply["src"], reply["out"]]
+out["object points"] = alert(reply_guide={"1": "確認する。"})
+print(json.dumps(out))
+""")
+        self.assertEqual(out["list"], ["はい。 確認します。"] * 6)
+        self.assertEqual(out["object"], [""] * 6)
+        self.assertEqual(out["object points"], "")
+
     def test_the_other_attitudes(self):
         out = self.run_app("""
 answer["content"] = {**ALERT, "reply_guide": "g"}
