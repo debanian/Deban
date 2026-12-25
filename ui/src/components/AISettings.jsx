@@ -59,7 +59,8 @@ export default function AISettings({ live }) {
         setMessage({ text: translated === 'aiError_' + code ? T('aiError', code) : translated, error: true })
         return
       }
-      if (action !== 'test') {
+      if (action === 'test') setStored(await api('/ai/connection') || stored) // the test may have cleared the saved one's failure
+      else {
         setStored(response)
         setDraft(response.configured ? { ...response, api_key: '' } : initial)
       }
@@ -73,6 +74,8 @@ export default function AISettings({ live }) {
     <section className="card set-card ai-settings">
       <h3>{T('aiConnection')}{message && <span className={'ai-status ' + (message.error ? 'error' : 'success')} role="status">{message.text}</span>}</h3>
       <p className="hint">{T('aiDataNote')}</p>
+      <p className="hint">{T('aiSlowHint')}</p>
+      {stored?.check_error && !message && <p className="hint ai-status error" role="status">{T('aiCheckFailed', stored.check_error)}</p>}
       <fieldset disabled={busy || live || !stored}>
         <label>{T('aiProvider')}
           <select value={draft.provider} onChange={(event) => {
