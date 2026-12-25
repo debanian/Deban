@@ -260,10 +260,10 @@ class Pipeline:
                 erase.forget_meeting(m["id"], {"meeting_contexts": links}, speakers=self.speakers)
                 continue
             title = self._fallback_title(datetime.datetime.fromtimestamp(m["started_at"]), orphan=True)
-            db.execute("""UPDATE meetings SET status='done', ended_at=?, duration=?, title=?
-                          WHERE id=? AND (title='' OR title IS NULL)""",
-                       (ended, ended - m["started_at"], title, m["id"]))
-            db.execute("UPDATE meetings SET status='done', ended_at=? WHERE id=?", (ended, m["id"]))
+            db.execute("UPDATE meetings SET title=? WHERE id=? AND (title='' OR title IS NULL)", (title, m["id"]))
+            # A meeting that had ended has both already; one cut off mid-way has neither.
+            db.execute("""UPDATE meetings SET status='done', ended_at=COALESCE(ended_at, ?), duration=COALESCE(duration, ?)
+                          WHERE id=?""", (ended, ended - m["started_at"], m["id"]))
             orphans.append(m["id"])
             log.info("recovered orphan meeting %s (%d utterances)", m["id"], n)
         self.speakers.purge_unnamed()
@@ -561,7 +561,7 @@ class Pipeline:
             ctx = {"live_since": self.live_since, "started": self.meeting_started,
                    "brief": self.cur_brief, "last_topic": self.last_topic,
                    "roster": set(self.roster), "cap": self.cur_max_spk,
-                   "by_user": by_user, "cut_off": cut_off}
+                   "by_user": by_user, "cut_off": cut_off, "ended": db.now()}
             self.ended_ctx[mid] = ctx
             self.archiving_ids.add(mid)
             self.on_disk[mid] = threading.Event()
@@ -611,6 +611,11 @@ class Pipeline:
         self.llm.set_meeting_ctx(mid)
         warning = None  # why it ended on its own, said instead of "saved"
         try:
+            # Known now and written now: what follows can be cut short, and none
+            # of the time it takes is part of the meeting.
+            before = (db.query_one("SELECT duration FROM meetings WHERE id=?", (mid,)) or {}).get("duration") or 0
+            duration = before + (ctx["ended"] - (ctx["live_since"] or ctx["started"]))
+            db.execute("UPDATE meetings SET ended_at=?, duration=? WHERE id=?", (ctx["ended"], duration, mid))
             # The recording first: it is held only in memory, and what follows can
             # take minutes, fail, or be cut short by quitting.
             m0 = db.query_one("SELECT audio_path FROM meetings WHERE id=?", (mid,)) or {}
@@ -667,11 +672,9 @@ class Pipeline:
                 self._refine_topics(mid)
             except Exception:
                 log.exception("topic refine failed (keeping live topics)")
-            prev_dur = (db.query_one("SELECT duration FROM meetings WHERE id=?", (mid,)) or {}).get("duration") or 0
-            duration = prev_dur + (db.now() - (ctx["live_since"] or ctx["started"]))
             db.execute("""UPDATE meetings SET status='done', ended_at=?, duration=?,
                           title=?, audio_path=?, language=?, summary=?, todos=?, decisions=? WHERE id=?""",
-                       (db.now(), duration, title, audio_path,
+                       (ctx["ended"], duration, title, audio_path,
                         config.get("src_lang"), db.to_json(summary), db.to_json(todos),
                         db.to_json(decisions), mid))
             with self.lock:

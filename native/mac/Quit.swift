@@ -20,12 +20,13 @@ final class QuitAfterSaving {
     var confirm: (_ words: [String], _ answer: @escaping (Bool) -> Void) -> Void = QuitAfterSaving.ask
     var reply: (Bool) -> Void = { NSApp.reply(toApplicationShouldTerminate: $0) }
 
-    // Still working: the question, what happens if you quit, quit, cancel. Then: saving.
+    // Still working: the question, what happens if you quit, quit, cancel. Then: saving,
+    // and what is added to the question when another meeting is running.
     static let wording = [
-        "en": ["The meeting is still being processed", "If you quit now, the recording and transcript are kept. The summary will be made the next time Deban opens.", "Quit", "Cancel", "Saving the recording…"],
-        "ja": ["会議の処理がまだ終わっていません", "今終了しても、録音と文字起こしは保存されます。要約は次に Deban を開いたときに作成します。", "終了", "キャンセル", "録音を保存しています…"],
-        "zh": ["会议还在整理", "现在退出，录音和转写会保留；总结在下次打开 Deban 时补做。", "退出", "取消", "正在保存录音…"],
-        "zh-Hant": ["會議還在整理", "現在結束，錄音和逐字稿會保留；摘要在下次開啟 Deban 時補做。", "結束", "取消", "正在儲存錄音…"],
+        "en": ["The meeting is still being processed", "If you quit now, the recording and transcript are kept. The summary will be made the next time Deban opens.", "Quit", "Cancel", "Saving the recording…", "The meeting now in progress will also end."],
+        "ja": ["会議の処理がまだ終わっていません", "今終了しても、録音と文字起こしは保存されます。要約は次に Deban を開いたときに作成します。", "終了", "キャンセル", "録音を保存しています…", "現在進行中の会議も終了します。"],
+        "zh": ["会议还在整理", "现在退出，录音和转写会保留；总结在下次打开 Deban 时补做。", "退出", "取消", "正在保存录音…", "正在开的这场会也会结束。"],
+        "zh-Hant": ["會議還在整理", "現在結束，錄音和逐字稿會保留；摘要在下次開啟 Deban 時補做。", "結束", "取消", "正在儲存錄音…", "正在開的這場會議也會結束。"],
     ]
 
     /// Call before the process starts: it gives the service its end of the pipe.
@@ -40,10 +41,11 @@ final class QuitAfterSaving {
         if quitting { return .terminateLater }
         guard service.isRunning else { return .terminateNow }
         quitting = true
-        status(port) { [weak self] archiving, language in
+        status(port) { [weak self] archiving, inMeeting, language in
             guard let self else { return }
-            let words = Self.wording[FilePanels.language(language)]!
+            var words = Self.wording[FilePanels.language(language)]!
             guard archiving else { self.save(words[4]); return }
+            if inMeeting { words[1] += "\n" + words[5] }
             self.confirm(words) { quit in
                 if quit { self.save(words[4]) } else { self.quitting = false; self.reply(false) }
             }
@@ -51,7 +53,7 @@ final class QuitAfterSaving {
         return .terminateLater
     }
 
-    private func status(_ port: UInt16, _ answer: @escaping (_ archiving: Bool, _ language: String) -> Void) {
+    private func status(_ port: UInt16, _ answer: @escaping (_ archiving: Bool, _ inMeeting: Bool, _ language: String) -> Void) {
         var request = URLRequest(url: URL(string: "http://127.0.0.1:\(port)/api/status")!)
         request.timeoutInterval = 2
         URLSession.shared.dataTask(with: request) { data, _, _ in
@@ -59,7 +61,8 @@ final class QuitAfterSaving {
             let chosen = fields["ui_lang"] as? String
             let language = (chosen?.isEmpty == false ? chosen : nil) ?? Locale.preferredLanguages.first ?? "en"
             let archiving = !((fields["archiving"] as? [Any]) ?? []).isEmpty
-            Self.onMain { answer(archiving, language) }
+            let inMeeting = ["recording", "paused"].contains(fields["state"] as? String ?? "")
+            Self.onMain { answer(archiving, inMeeting, language) }
         }.resume()
     }
 

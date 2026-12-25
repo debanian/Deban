@@ -13,12 +13,12 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from . import localization
 
-# After this long the window says that another Deban has the data, not that a save is running.
+# After this long the window also says to quit another Deban, in case one has the data.
 PATIENCE_SEC = 30
 
 PAGE = """<!doctype html><meta charset="utf-8"><title>Deban</title>
 <body style="font:15px -apple-system,'Segoe UI',sans-serif;display:flex;align-items:center;justify-content:center;height:90vh;margin:0;padding:0 40px;color:#334;text-align:center">
-<p id="m">%s…</p>
+<p id="m">%s</p>
 <script>
 setInterval(() => fetch('/api/status', {cache: 'no-store'}).then((r) => r.json()).then((s) => {
   if (!s.waiting) location.reload(); else document.getElementById('m').textContent = s.message

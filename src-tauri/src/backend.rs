@@ -149,18 +149,20 @@ pub fn status_ok(port: u16) -> bool {
     text.starts_with("HTTP/1.") && text.contains(" 200 ")
 }
 
-/// True while a meeting that has ended is still being worked on.
-pub fn archiving(port: u16) -> bool {
+/// Whether a meeting that has ended is still being worked on, and whether one is running.
+pub fn still_busy(port: u16) -> (bool, bool) {
     let address = std::net::SocketAddr::from(([127, 0, 0, 1], port));
-    let Ok(mut stream) = TcpStream::connect_timeout(&address, Duration::from_millis(400)) else { return false };
+    let Ok(mut stream) = TcpStream::connect_timeout(&address, Duration::from_millis(400)) else { return (false, false) };
     let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
     let request = format!("GET /api/status HTTP/1.0\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n");
     if stream.write_all(request.as_bytes()).is_err() {
-        return false;
+        return (false, false);
     }
     let mut answer = String::new();
     let _ = stream.read_to_string(&mut answer);
-    answer.contains("\"archiving\":[") && !answer.contains("\"archiving\":[]")
+    let archiving = answer.contains("\"archiving\":[") && !answer.contains("\"archiving\":[]");
+    let meeting = answer.contains("\"state\":\"recording\"") || answer.contains("\"state\":\"paused\"");
+    (archiving, meeting)
 }
 
 pub struct Backend {
