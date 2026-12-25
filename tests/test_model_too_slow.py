@@ -66,7 +66,10 @@ class Case(unittest.TestCase):
 class NameCallTests(Case):
     def test_an_empty_or_unreadable_answer_is_a_failure_not_a_no(self):
         out = self.run_app("""
-print(json.dumps({mode: judge("name", mode) for mode in ("empty", "cut", "timeout", "none")}))
+out = {mode: judge("name", mode) for mode in ("empty", "cut", "timeout")}
+# A name call alerts whatever the model says, so a real "no" is tried on an alert rule.
+out["none"] = judge("user_rule", "none")
+print(json.dumps(out))
 """)
         for mode in ("empty", "cut", "timeout"):
             self.assertEqual([(e["type"], e["reason"]) for e in out[mode]], [("intervention_cancel", "error")], mode)
