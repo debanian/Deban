@@ -277,9 +277,9 @@ async def meeting_capture(mid: int, request: Request):
 
 
 @app.post("/api/meeting/{mid}/capture-ended")
-def capture_ended(mid: int):
-    ended = pipeline.end_meeting(expected_mid=mid)
-    if ended:
+def capture_ended(mid: int, stalled: bool = False):
+    ended = pipeline.end_meeting(expected_mid=mid, cut_off="stalled" if stalled else None)
+    if ended and not stalled:
         bus.publish({"type": "notice", "text": "audio_lost"}, store=False)
     return {"ok": bool(ended)}
 
@@ -358,7 +358,7 @@ def meeting_resume():
 
 @app.post("/api/meeting/end")
 def meeting_end():
-    mid = pipeline.end_meeting()
+    mid = pipeline.end_meeting(by_user=True)
     return {"meeting_id": mid, "state": pipeline.state}
 
 
