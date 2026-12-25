@@ -10,6 +10,7 @@ import WebKit
 final class QuitAfterSaving {
     private let service: Process
     private let line = Pipe()
+    private let statusKey: String  // reads only what decides the question
     private var quitting = false
     private var answered = false
     /// A service that never finishes must not hold up logging out for ever.
@@ -30,11 +31,18 @@ final class QuitAfterSaving {
     ]
 
     /// Call before the process starts: it gives the service its end of the pipe.
-    init(service: Process, environment: inout [String: String]) {
+    init(service: Process, environment: inout [String: String], statusKey: String) {
+        self.statusKey = statusKey
         self.service = service
         service.standardInput = line
         environment["MC_PARENT_PIPE"] = "1"
         _ = fcntl(line.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
+    }
+
+    /// Call once the process has started: the lines it reads before anything else.
+    /// The pipe stays open afterwards.
+    func send(_ lines: [String]) throws {
+        try line.fileHandleForWriting.write(contentsOf: Data(lines.map { $0 + "\n" }.joined().utf8))
     }
 
     func shouldTerminate(port: UInt16) -> NSApplication.TerminateReply {
@@ -54,8 +62,9 @@ final class QuitAfterSaving {
     }
 
     private func status(_ port: UInt16, _ answer: @escaping (_ archiving: Bool, _ inMeeting: Bool, _ language: String) -> Void) {
-        var request = URLRequest(url: URL(string: "http://127.0.0.1:\(port)/api/status")!)
+        var request = URLRequest(url: URL(string: "http://127.0.0.1:\(port)/api/shell/status")!)
         request.timeoutInterval = 2
+        request.setValue("Deban-Shell \(statusKey)", forHTTPHeaderField: "Authorization")
         URLSession.shared.dataTask(with: request) { data, _, _ in
             let fields = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
             let chosen = fields["ui_lang"] as? String

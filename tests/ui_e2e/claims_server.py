@@ -19,9 +19,12 @@ data.mkdir(parents=True, exist_ok=True)
 import uvicorn
 
 import app.pipeline as meeting_pipeline
-from app import config, consent, db
+from app import access, config, consent, db
 from app.context import files
 from app.server import app, pipeline
+
+for name in ("E2E_CODE_SCRIPT", "E2E_CODE_BROWSER"):
+    access.add_code(os.environ[name])
 
 config.ensure_dirs()
 consent.set_voiceprint(False)

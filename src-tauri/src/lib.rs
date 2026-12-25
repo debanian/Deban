@@ -128,7 +128,11 @@ fn quit_after_saving(app: &tauri::AppHandle, shared: SharedBackend, port: u16) {
     let app = app.clone();
     std::thread::spawn(move || {
         let (title, question, saving, also) = quit_text(&splash_language());
-        let (archiving, in_meeting) = if port == 0 { (false, false) } else { backend::still_busy(port) };
+        let key = shared.lock().unwrap().as_ref().map(|be| be.status_key());
+        let (archiving, in_meeting) = match key {
+            Some(key) if port != 0 => backend::still_busy(port, &key),
+            _ => (false, false),  // not up yet: nothing to ask about
+        };
         if archiving {
             let question = if in_meeting { format!("{also}\n{question}") } else { question.to_string() };
             let answer = rfd::MessageDialog::new()
@@ -346,13 +350,13 @@ pub fn run() {
                     return;
                 }
 
+                let url = be.window_url();
                 {
                     let mut slot = shared.lock().unwrap();
                     *slot = Some(be);
                 }
 
                 if let Some(w) = handle.get_webview_window("main") {
-                    let url = format!("http://127.0.0.1:{port}/");
                     // WebView2 reliably performs this top-level navigation from
                     // the launcher worker thread. `WebviewWindow::navigate`
                     // can be silently deferred while the initial Tauri page is
@@ -364,7 +368,7 @@ pub fn run() {
                     if let Err(e) = w.eval(&script) {
                         splash(
                             "The page could not be loaded.",
-                            &format!("{e}\nTried {url}"),
+                            &format!("{e}\nTried http://127.0.0.1:{port}/"),
                         );
                     }
                 }

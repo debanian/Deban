@@ -60,7 +60,8 @@ import os, threading
 upgrade_backup.wait()                # before anything reads the database, as main.py does
 from fastapi.testclient import TestClient
 from app.server import app, pipeline
-client = TestClient(app, base_url="http://127.0.0.1:8765", raise_server_exceptions=False)
+client = TestClient(app, base_url="http://127.0.0.1:8765", raise_server_exceptions=False,
+                    headers={"Authorization": "Bearer " + __import__("app.access").access.token()})
 pipeline.prepare_models = lambda: None
 import subprocess
 subprocess.Popen = lambda args, **kw: None      # no file manager window while testing
@@ -198,7 +199,8 @@ before = keep_still()
 upgrade_backup.attempt()
 from fastapi.testclient import TestClient
 from app.server import app, pipeline
-client = TestClient(app, base_url="http://127.0.0.1:8765")
+client = TestClient(app, base_url="http://127.0.0.1:8765",
+                    headers={"Authorization": "Bearer " + __import__("app.access").access.token()})
 started = []
 pipeline.boot = lambda: started.append(1)
 pipeline._boot_guarded()
@@ -210,6 +212,9 @@ still = client.post("/api/boot/retry").json()["boot_error"]
 subprocess.Popen = lambda args, **kw: opened.append(args)
 import os
 os.startfile = opened.append
+anyone = TestClient(app, base_url="http://127.0.0.1:8765")
+refused = [anyone.post("/api/boot/retry").status_code, anyone.post("/api/boot/open-data-folder").status_code,
+           len(opened)]
 shown = client.post("/api/boot/open-data-folder").status_code
 unchanged = keep_still() == before
 left = sorted(p.name for p in (data / "backups").glob("*"))
@@ -218,7 +223,7 @@ retried = client.post("/api/boot/retry").json()["boot_error"]
 print(json.dumps({
     "error": error, "shown_language": shown_language, "still": still["code"], "shown": shown, "opened": len(opened), "unchanged": unchanged,
     "left": left, "retried": retried, "started": len(started), "count": len(copies()),
-    "known": list(pipeline.speakers.names.values()),
+    "known": list(pipeline.speakers.names.values()), "refused": refused,
     "after": client.post("/api/boot/open-data-folder").status_code,
 }))
 """)
@@ -227,6 +232,7 @@ print(json.dumps({
         self.assertEqual(out["still"], "backup_failed")
         self.assertEqual(out["shown_language"], "ja")   # in this run only: the file is unchanged
         self.assertEqual([out["shown"], out["opened"], out["after"]], [200, 1, 404])
+        self.assertEqual(out["refused"], [401, 401, 0])
         self.assertTrue(out["unchanged"])   # database, settings: byte for byte; nothing new beside them
         self.assertEqual(out["left"], [])
         self.assertIsNone(out["retried"])
@@ -243,7 +249,7 @@ def serve(*args, **kwargs):          # stands for the running service, until the
         if pipeline.boot_error:
             return
         time.sleep(0.05)
-uvicorn.run = serve
+uvicorn.Server.run = lambda self: serve()
 import socket
 socket.socket.connect_ex = lambda self, address: 1
 main.main()
@@ -268,7 +274,8 @@ before = (data / "database.sqlite").read_bytes()
 upgrade_backup.wait()                # as the start-up does when there is something to copy
 from fastapi.testclient import TestClient
 from app.server import app, pipeline
-client = TestClient(app, base_url="http://127.0.0.1:8765")
+client = TestClient(app, base_url="http://127.0.0.1:8765",
+                    headers={"Authorization": "Bearer " + __import__("app.access").access.token()})
 pipeline._boot = lambda: None
 boot = threading.Thread(target=pipeline._boot_guarded)
 boot.start()
@@ -411,7 +418,8 @@ print(json.dumps({"ok": ok, "reason": upgrade_backup.failure.reason, "damaged": 
 from fastapi.testclient import TestClient
 from app.server import app
 from app import trash
-client = TestClient(app, base_url="http://127.0.0.1:8765")
+client = TestClient(app, base_url="http://127.0.0.1:8765",
+                    headers={"Authorization": "Bearer " + __import__("app.access").access.token()})
 held = lambda query="": client.get("/api/trash/in-earlier-copy?" + query).json()["held"]
 client.get("/api/backups")
 db.query("SELECT 1 FROM meetings")

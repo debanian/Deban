@@ -122,7 +122,49 @@ pub fn pick_port() -> Result<u16, String> {
     Ok(port)
 }
 
-pub fn status_ok(port: u16) -> bool {
+/// 256 bits from the operating system, as text.
+fn random_secret() -> Result<String, String> {
+    let mut bytes = [0u8; 32];
+    fill_random(&mut bytes)?;
+    Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
+}
+
+#[cfg(windows)]
+fn fill_random(bytes: &mut [u8]) -> Result<(), String> {
+    #[link(name = "bcrypt")]
+    unsafe extern "system" {
+        fn BCryptGenRandom(algorithm: *mut std::ffi::c_void, buffer: *mut u8, length: u32, flags: u32) -> i32;
+    }
+    const USE_SYSTEM_PREFERRED_RNG: u32 = 2;
+    let status = unsafe {
+        BCryptGenRandom(std::ptr::null_mut(), bytes.as_mut_ptr(), bytes.len() as u32, USE_SYSTEM_PREFERRED_RNG)
+    };
+    if status == 0 { Ok(()) } else { Err(format!("random generator failed ({status:#x})")) }
+}
+
+#[cfg(not(windows))]
+fn fill_random(bytes: &mut [u8]) -> Result<(), String> {
+    fs::File::open("/dev/urandom")
+        .and_then(|mut source| source.read_exact(bytes))
+        .map_err(|e| format!("random generator failed: {e}"))
+}
+
+/// Whether a health check reply comes from the service this shell started:
+/// another program that took the port cannot know the instance value.
+fn is_ours(response: &str, instance: &str) -> bool {
+    let mut lines = response.split("\r\n");
+    let healthy = lines
+        .next()
+        .is_some_and(|line| line.starts_with("HTTP/1.") && line.contains(" 204"));
+    healthy
+        && lines.take_while(|line| !line.is_empty()).any(|line| {
+            line.split_once(':').is_some_and(|(name, value)| {
+                name.eq_ignore_ascii_case("x-deban-instance") && value.trim() == instance
+            })
+        })
+}
+
+pub fn status_ok(port: u16, instance: &str) -> bool {
     let addr = match format!("127.0.0.1:{port}").to_socket_addrs() {
         Ok(mut a) => match a.next() {
             Some(x) => x,
@@ -137,26 +179,30 @@ pub fn status_ok(port: u16) -> bool {
     let _ = stream.set_read_timeout(Some(Duration::from_millis(800)));
     let _ = stream.set_write_timeout(Some(Duration::from_millis(400)));
     let request = format!(
-        "GET /api/status HTTP/1.0\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n"
+        "GET /health HTTP/1.0\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n"
     );
     if stream.write_all(request.as_bytes()).is_err() {
         return false;
     }
-    let mut buf = [0u8; 256];
-    let n = match stream.read(&mut buf) {
-        Ok(n) => n,
-        Err(_) => return false,
-    };
-    let text = String::from_utf8_lossy(&buf[..n]);
-    text.starts_with("HTTP/1.") && text.contains(" 200 ")
+    let mut response = Vec::new();
+    let mut buf = [0u8; 512];
+    while response.len() < 4096 && !response.windows(4).any(|window| window == b"\r\n\r\n") {
+        match stream.read(&mut buf) {
+            Ok(0) | Err(_) => break,
+            Ok(n) => response.extend_from_slice(&buf[..n]),
+        }
+    }
+    is_ours(&String::from_utf8_lossy(&response), instance)
 }
 
 /// Whether a meeting that has ended is still being worked on, and whether one is running.
-pub fn still_busy(port: u16) -> (bool, bool) {
+pub fn still_busy(port: u16, key: &str) -> (bool, bool) {
     let address = std::net::SocketAddr::from(([127, 0, 0, 1], port));
     let Ok(mut stream) = TcpStream::connect_timeout(&address, Duration::from_millis(400)) else { return (false, false) };
     let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
-    let request = format!("GET /api/status HTTP/1.0\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n");
+    let request = format!(
+        "GET /api/shell/status HTTP/1.0\r\nHost: 127.0.0.1:{port}\r\nAuthorization: Deban-Shell {key}\r\nConnection: close\r\n\r\n"
+    );
     if stream.write_all(request.as_bytes()).is_err() {
         return (false, false);
     }
@@ -171,11 +217,20 @@ pub struct Backend {
     child: Child,
     pub port: u16,
     pub log_path: PathBuf,
+    // Sent to the service down a pipe: the first lets this window in once, the
+    // second shows that what answers on the port is the service started here.
+    open_code: String,
+    instance: String,
+    // The third line: reads only what decides whether to ask before quitting.
+    status_key: String,
 }
 
 impl Backend {
     pub fn start(paths: &BackendPaths) -> Result<Self, String> {
         let port = pick_port()?;
+        let open_code = random_secret()?;
+        let instance = random_secret()?;
+        let status_key = random_secret()?;
         if let Some(parent) = paths.log_path.parent() {
             fs::create_dir_all(parent).ok();
         }
@@ -211,7 +266,9 @@ impl Backend {
             .env("PYTHONNOUSERSITE", "1")
             .env("PYTHONUNBUFFERED", "1")
             .env("PYTHONDONTWRITEBYTECODE", "1")
-            // The backend is told to quit over this pipe, and sees it close if this app goes.
+            // Three lines go down this pipe at once; it then stays open. The backend is
+            // told to quit over it, and sees it close if this app goes.
+            .env("MC_OPEN_CODE_STDIN", "1")
             .env("MC_PARENT_PIPE", "1")
             .stdin(Stdio::piped())
             .stdout(Stdio::from(log_out))
@@ -234,19 +291,41 @@ impl Backend {
             cmd.env("PATH", new_path);
         }
 
-        let child = cmd
+        let mut child = cmd
             .spawn()
             .map_err(|e| format!("spawn {}: {e}", paths.python.display()))?;
+        // Not on the command line, not in a file. The pipe stays open: see stop().
+        let sent = match child.stdin.as_mut() {
+            Some(input) => input.write_all(format!("{open_code}\n{instance}\n{status_key}\n").as_bytes()),
+            None => Err(std::io::ErrorKind::BrokenPipe.into()),
+        };
+        if let Err(e) = sent {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(format!("start the local service: {e}"));
+        }
 
         Ok(Backend {
             child,
             port,
             log_path: paths.log_path.clone(),
+            open_code,
+            instance,
+            status_key,
         })
     }
 
+    pub fn status_key(&self) -> String {
+        self.status_key.clone()
+    }
+
+    /// The address the window loads once: it exchanges the code for access.
+    pub fn window_url(&self) -> String {
+        format!("http://127.0.0.1:{}/open?code={}", self.port, self.open_code)
+    }
+
     pub fn wait_ready(&mut self, timeout: Duration) -> Result<(), String> {
-        wait_until_ready(self.port, timeout, &mut self.child)
+        wait_until_ready(self.port, &self.instance, timeout, &mut self.child)
     }
 
     /// Asks the backend to write what it holds only in memory and exit, and waits
@@ -270,7 +349,7 @@ impl Drop for Backend {
 
 pub type SharedBackend = Arc<Mutex<Option<Backend>>>;
 
-pub fn wait_until_ready(port: u16, timeout: Duration, child: &mut Child) -> Result<(), String> {
+pub fn wait_until_ready(port: u16, instance: &str, timeout: Duration, child: &mut Child) -> Result<(), String> {
     let start = Instant::now();
     while start.elapsed() < timeout {
         if let Ok(Some(status)) = child.try_wait() {
@@ -279,7 +358,7 @@ pub fn wait_until_ready(port: u16, timeout: Duration, child: &mut Child) -> Resu
                 status.code()
             ));
         }
-        if status_ok(port) {
+        if status_ok(port, instance) {
             return Ok(());
         }
         std::thread::sleep(Duration::from_millis(400));
@@ -301,8 +380,26 @@ fn chrono_like_stamp() -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::pick_port;
+    use super::{is_ours, pick_port, random_secret};
     use std::net::TcpListener;
+
+    #[test]
+    fn secrets_are_256_bits_and_differ() {
+        let first = random_secret().expect("random");
+        assert_eq!(first.len(), 64);
+        assert!(first.chars().all(|c| c.is_ascii_hexdigit()));
+        assert_ne!(first, random_secret().expect("random"));
+    }
+
+    #[test]
+    fn only_the_service_this_shell_started_counts_as_ready() {
+        let reply = "HTTP/1.1 204 No Content\r\ndate: now\r\nx-deban-instance: abc\r\n\r\n";
+        assert!(is_ours(reply, "abc"));
+        assert!(!is_ours(reply, "abd"));
+        assert!(!is_ours("HTTP/1.1 204 No Content\r\n\r\n", "abc"));
+        assert!(!is_ours("HTTP/1.1 200 OK\r\nx-deban-instance: abc\r\n\r\n", "abc"));
+        assert!(!is_ours("HTTP/1.1 204 No Content\r\n\r\nx-deban-instance: abc", "abc"));
+    }
 
     #[test]
     fn picks_a_bindable_ephemeral_loopback_port() {

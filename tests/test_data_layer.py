@@ -10,6 +10,20 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 PY = sys.executable
 
 
+def service_python(env):
+    """What to start, and with which environment, for a service that a test ends.
+
+    The interpreter itself, as the desktop app starts it. The python.exe of a Windows
+    virtual environment only starts the real one as its child, so ending it returns
+    while the service is still running and holding its files."""
+    if sys.platform != "win32" or sys.prefix == sys.base_prefix:
+        return PY, env
+    packages = [p for p in sys.path if p.endswith("site-packages")]
+    if env.get("PYTHONPATH"):
+        packages.append(env["PYTHONPATH"])
+    return sys._base_executable, {**env, "PYTHONPATH": os.pathsep.join(packages)}
+
+
 def run(code: str, data_dir: pathlib.Path, env=None) -> dict:
     e = {**os.environ, "MC_DATA_DIR": str(data_dir), **(env or {})}
     r = subprocess.run([PY, "-c", code], cwd=ROOT, env=e, capture_output=True, text=True, timeout=120)

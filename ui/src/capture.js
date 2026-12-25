@@ -1,4 +1,5 @@
 import workletUrl from './pcm-processor.js?url&no-inline'
+import { authFetch } from './auth.js'
 
 // A busy computer falls behind, the more so while a meeting is starting. Wait for
 // it, but give up before the server does so itself (45 s without audio).
@@ -84,7 +85,7 @@ export async function prepareCapture() {
       queued += 1
       pending = pending.then(async () => {
         if (closed) return
-        const response = await fetch(`/api/meeting/${mid}/capture`, {
+        const response = await authFetch(`/api/meeting/${mid}/capture`, {
           method: 'POST', headers: { 'Content-Type': 'application/octet-stream' },
           body: data, signal: AbortSignal.timeout(SEND_TIMEOUT),
         })

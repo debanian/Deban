@@ -3,6 +3,7 @@ import { T } from '../i18n.js'
 import { api, post, put, del, upload, uploadErrorKey } from '../api.js'
 import { modal } from '../components/Modal.jsx'
 import { IcDoc, IcUpload, IcEdit, IcTrash, IcDownload } from '../components/Icons.jsx'
+import { SignedLink } from '../components/Signed.jsx'
 import PillSelect from '../components/PillSelect.jsx'
 import DocViewer from '../components/DocViewer.jsx'
 
@@ -98,9 +99,9 @@ export default function Library() {
               {c.type === 'text' && (
                 <span className="lib-act" title={T('edit')} onClick={() => editText(c)}><IcEdit size={15} /></span>
               )}
-              <a className="lib-act" title={T('download')} href={`/api/context/${c.id}/download`} download>
+              <SignedLink className="lib-act" title={T('download')} url={`/api/context/${c.id}/download`} download>
                 <IcDownload size={15} />
-              </a>
+              </SignedLink>
               <span className="lib-act danger" title={T('del')} onClick={() => doDelete(c)}><IcTrash size={15} /></span>
             </span>
           </div>

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { T } from '../i18n.js'
 import { api, post, del } from '../api.js'
+import { SignedAudio, SignedLink } from '../components/Signed.jsx'
 import Transcript from '../components/Transcript.jsx'
 import TopicList from '../components/TopicList.jsx'
 import { IcSearch, IcDownload, IcWave, IcChev, IcThumbUp, IcThumbDown } from '../components/Icons.jsx'
@@ -350,12 +351,12 @@ export default function History({ onRenamed, mode, histTick, openId, onOpened, o
                   <>
                     <div className="menu-backdrop" onClick={() => setDlOpen(false)} />
                     <div className="dl-menu" onClick={() => setDlOpen(false)}>
-                      <a href={`/api/export/${d.meeting.id}.md?filename=${encodeURIComponent(meetingExportName('.md'))}`} download={meetingExportName('.md')}>{T('exportMd')}</a>
-                      <a href={`/api/export/${d.meeting.id}.srt?filename=${encodeURIComponent(meetingExportName('.srt'))}`} download={meetingExportName('.srt')}>{T('exportSrt')}</a>
+                      <SignedLink url={`/api/export/${d.meeting.id}.md?filename=${encodeURIComponent(meetingExportName('.md'))}`} download={meetingExportName('.md')}>{T('exportMd')}</SignedLink>
+                      <SignedLink url={`/api/export/${d.meeting.id}.srt?filename=${encodeURIComponent(meetingExportName('.srt'))}`} download={meetingExportName('.srt')}>{T('exportSrt')}</SignedLink>
                       {audioSegs.map((g, i) => (
-                        <a key={g.id} href={g.url} download>
+                        <SignedLink key={g.id} url={g.url} download>
                           {T('exportAudio')}{audioSegs.length > 1 ? ` · ${T('audioPart', i + 1)}` : ''}
-                        </a>
+                        </SignedLink>
                       ))}
                     </div>
                   </>
@@ -402,8 +403,8 @@ export default function History({ onRenamed, mode, histTick, openId, onOpened, o
                 {audioSegs.length > 1 && (
                   <span className="as-label">{T('audioPart', i + 1)} · {`${String(Math.floor((g.start_off || 0) / 60)).padStart(2, '0')}:${String(Math.floor((g.start_off || 0) % 60)).padStart(2, '0')}`}〜</span>
                 )}
-                <audio ref={(el) => { segRefs.current[g.id] = el }} controls preload="metadata"
-                       src={g.url} onTimeUpdate={onTimeUpdate(g)}
+                <SignedAudio refTo={(el) => { segRefs.current[g.id] = el }} controls preload="metadata"
+                       url={g.url} onTimeUpdate={onTimeUpdate(g)}
                        onPlay={() => { for (const [id, el] of Object.entries(segRefs.current)) if (el && String(id) !== String(g.id) && !el.paused) el.pause() }} />
               </div>
             ))}

@@ -54,7 +54,8 @@ print(json.dumps({"kept": set(before) <= set(names()), "added": added, "summary"
         out = self.run_app("""
 from fastapi.testclient import TestClient
 from app.server import app
-client = TestClient(app, base_url="http://127.0.0.1:8765")
+client = TestClient(app, base_url="http://127.0.0.1:8765",
+                    headers={"Authorization": "Bearer " + __import__("app.access").access.token()})
 start = client.get("/api/backups").json()
 after = client.post("/api/backups/keep-newest").json()
 kept = names()
@@ -76,7 +77,8 @@ print(json.dumps({"start": start, "after": after, "kept": kept, "later": names()
         out = self.run_app("""
 from fastapi.testclient import TestClient
 from app.server import app
-client = TestClient(app, base_url="http://127.0.0.1:8765")
+client = TestClient(app, base_url="http://127.0.0.1:8765",
+                    headers={"Authorization": "Bearer " + __import__("app.access").access.token()})
 after = client.post("/api/backups/delete").json()
 print(json.dumps({"after": after, "left": names(), "database": (config.DATA_DIR / "database.sqlite").exists()}))
 """)

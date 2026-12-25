@@ -76,11 +76,14 @@ try {
   const page = await until(() => browser.contexts()[0].pages().find((p) => p.url().startsWith('http://127.0.0.1:')),
     Boolean, 'the window never showed the local service', 180)
   page.setDefaultTimeout(60_000)
+  // Read from inside the window, with the token it was given when it opened.
+  const read = (path) => page.evaluate(async (path) => (await fetch(path, {
+    headers: { Authorization: `Bearer ${localStorage.getItem('deban_token')}` } })).json(), path)
   // Attaching takes over downloads; give them back to the app, whose save window is the thing under test.
   await (await browser.newBrowserCDPSession()).send('Browser.setDownloadBehavior', { behavior: 'default' })
   await page.locator('.start-btn').waitFor()
   const home = page.url()
-  const status = await page.evaluate(async () => (await fetch('/api/status')).json())
+  const status = await read('/api/status')
   step(`the installed app started its own backend and shows the interface (version ${status.version})`)
 
   const nav = (name) => page.locator('.navlink', { hasText: name }).click()
@@ -97,9 +100,18 @@ try {
 
   await nav('History')
   await page.locator('.hist-item', { hasText: 'Planning' }).click()
-  const download = async (item, path) => {
+  // The menu's links get their signed address just after it opens, and a click before
+  // that does nothing. A person is slower than that; this script is not.
+  const downloadLink = async (item) => {
     await page.getByRole('button', { name: 'Download' }).click()
-    await through('Save Deban file', `${path}{ENTER}`, page.locator('.dl-menu a', { hasText: item }))
+    const opened = Date.now()
+    const link = page.locator('.dl-menu a[href]', { hasText: item })
+    await link.waitFor({ timeout: 5000 })
+    step(`the ${item} link had its address after ${Date.now() - opened} ms`)
+    return link
+  }
+  const download = async (item, path) => {
+    await through('Save Deban file', `${path}{ENTER}`, await downloadLink(item))
     await saved(path)
     await stillDeban()
   }
@@ -113,8 +125,7 @@ try {
   assert.equal(readFileSync(join(out, 'meeting.wav')).subarray(0, 4).toString(), 'RIFF')
   step('History → Audio is saved where chosen')
 
-  await page.getByRole('button', { name: 'Download' }).click()
-  await through('Save Deban file', '{ESC}', page.locator('.dl-menu a', { hasText: 'Markdown' }))
+  await through('Save Deban file', '{ESC}', await downloadLink('Markdown'))
   await stillDeban()
   step('cancelling the save window leaves the app as it was')
 
@@ -137,7 +148,7 @@ try {
   await settings.getByText(/Imported 0 meetings \(1 already present skipped\)/).waitFor()
   step('Settings → Import an archive reads the chosen file')
 
-  const models = await until(() => page.evaluate(async () => (await fetch('/api/models/status')).json()),
+  const models = await until(() => read('/api/models/status'),
     (m) => Object.values(m.ready || {}).length > 0 && Object.values(m.ready).every(Boolean), 'speech model not ready', 900)
   step(`the speech model downloaded and loaded on this machine (${JSON.stringify(models.ready)})`)
 
@@ -145,14 +156,14 @@ try {
   execFileSync('powershell', ['-NoProfile', '-Command', `(Get-Process -Id ${app.pid}).CloseMainWindow() | Out-Null`])
   await sleep(3000)
   assert.equal(app.exitCode, null, 'closing the window ended the program')
-  assert.equal((await page.evaluate(async () => (await fetch('/api/status')).json())).version, status.version)
+  assert.equal((await read('/api/status')).version, status.version)
   step(`closing the window keeps ${name} and its backend running`)
   console.log('all passed')
 } catch (error) {
   spawnSync('powershell', ['-NoProfile', '-File', join(import.meta.dirname, 'screenshot.ps1'), join(work, 'failure.png')])
   const log = join(process.env.LOCALAPPDATA, 'Deban')
   if (existsSync(log)) console.log(readdirSync(log))
-  throw error
+  throw new Error(String(error?.stack || error).replace(/([?&](?:amp;)?t=)[0-9a-f.]+/g, '$1…'))
 } finally {
   spawnSync('taskkill', ['/PID', String(app.pid), '/T', '/F'], { stdio: 'ignore' })
 }

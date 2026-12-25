@@ -11,6 +11,7 @@ import { mkdtempSync, mkdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import assert from 'node:assert/strict'
+import { authorised, launchCodes, openWindow } from './access.mjs'
 
 const root = resolve(import.meta.dirname, '../..')
 const { chromium } = createRequire(join(root, 'ui/package.json'))('playwright')
@@ -21,14 +22,15 @@ const PORT = Number(process.env.E2E_PORT || 28765)
 const BASE = `http://127.0.0.1:${PORT}`
 
 async function serve(dir) {
+  const codes = launchCodes()
   const server = spawn(python, [join(root, 'tests/ui_e2e/server.py')], {
     env: { ...process.env, MC_DATA_DIR: join(dir, 'data'), HOME: dir, XDG_DATA_HOME: join(dir, 'xdg'),
-           MC_PORT: String(PORT), HF_HUB_OFFLINE: '1' },
+           MC_PORT: String(PORT), HF_HUB_OFFLINE: '1', ...codes },
     stdio: ['ignore', 'ignore', 'inherit'],
   })
   for (let i = 0; i < 300; i++) {
     if (server.exitCode !== null) throw new Error('test server exited')
-    try { if ((await fetch(`${BASE}/__test`)).ok) return server } catch {}
+    try { if ((await fetch(`${BASE}/health`)).ok) return { server, codes, call: await authorised(BASE, codes.E2E_CODE_SCRIPT) } } catch {}
     await new Promise((r) => setTimeout(r, 200))
   }
   throw new Error('test server did not start')
@@ -38,7 +40,7 @@ const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PAT
 try {
   for (const lang of ['zh', 'ja', 'en', 'zh-Hant']) {
     const dir = mkdtempSync(join(tmpdir(), 'deban-e2e-'))
-    const server = await serve(dir)
+    const { server, codes, call } = await serve(dir)
     const context = await browser.newContext({ viewport: { width: 1280, height: 860 }, locale: lang === 'zh-Hant' ? 'zh-TW' : lang })
     try {
       await context.addInitScript((ui) => {
@@ -57,14 +59,14 @@ try {
 
       const dialog = (kind) => page.locator(`.consent-dialog[data-consent="${kind}"]`)
       const shot = (name) => page.screenshot({ path: join(out, `${lang}-${name}.png`), animations: 'disabled' })
-      const counts = async () => (await fetch(`${BASE}/__test`)).json()
+      const counts = async () => (await call('/__test')).json()
       const untouched = async (step) => {
         assert.equal((await counts()).meetings_started, 0, `${lang}: ${step}: a meeting started`)
         assert.equal(await page.evaluate(() => window.__captureCalls), 0, `${lang}: ${step}: capture was requested`)
       }
       const meetingText = async () => (await counts()).ai_requests.filter((b) => !b.includes('Connection test.')).length
 
-      await page.goto(BASE)
+      await openWindow(page, BASE, codes.E2E_CODE_BROWSER)
       // An already connected user sees the notice before anything is sent.
       await dialog('ai').waitFor()
       await shot('1-ai-notice-existing-connection')
@@ -107,7 +109,7 @@ try {
       await page.locator('.live').waitFor()
       assert.equal((await counts()).meetings_started, 1)
       assert.ok(await page.evaluate(() => window.__captureCalls) >= 1)
-      await fetch(`${BASE}/api/meeting/end`, { method: 'POST' })
+      await call('/api/meeting/end', { method: 'POST' })
       await page.locator('.start-btn').waitFor()
 
       await page.locator('.nav-foot .navlink').click()
@@ -140,7 +142,7 @@ try {
       assert.match(await dialog('ai').innerText(), /Anthropic/)
       await shot('7-ai-notice-new-provider')
       await dialog('ai').locator('button.ghost').click()
-      assert.equal((await (await fetch(`${BASE}/api/ai/connection`)).json()).provider, 'openai')
+      assert.equal((await (await call('/api/ai/connection')).json()).provider, 'openai')
       // A server on this computer is not a third party: no notice.
       await settings.locator('.ai-settings select').selectOption('compatible')
       await settings.locator('.ai-settings input[type=url]').fill('http://127.0.0.1:11434/v1')

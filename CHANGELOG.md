@@ -2,6 +2,8 @@
 
 ## 1.0.3
 
+- **Security: fixed a problem with access control of the service Deban runs on your computer. Updating is all you need to do.** Details: [GHSA-9cqj-4g4h-jqrx](https://github.com/debanian/Deban/security/advisories/GHSA-9cqj-4g4h-jqrx). If you run Deban from source, open the link printed in the terminal.
+- The meeting app is now called Deban Meeting. The app appears as “Deban” once installed.
 - **Please check your glossary and your expertise list after upgrading (Settings → Profile). Version 1.0.2 and earlier could empty them.** Both were saved in the computer's system encoding. Where that is not UTF-8, as on a Japanese, Chinese or English Windows, saving a character the encoding cannot hold left the whole file empty, including everything saved before. For example:
   - Japanese system (code page 932): Simplified Chinese such as 数据库, é or ü, or a dash – —
   - Simplified Chinese system (code page 936): the Japanese middle dot ・, as in シングル・サインオン, or •
@@ -23,7 +25,7 @@
 - When every alert type is turned off, nothing is sent to the AI provider to judge alerts.
 - Telemetry of the bundled Hugging Face library is turned off.
 - A meeting that ends on its own without a single line of speech is no longer reported as saved. A warning to check system permissions and audio devices stays on screen; the macOS app adds a button that opens the Screen & System Audio Recording settings, also found in Settings.
-- Quitting Deban during a meeting keeps it. Deban ends the meeting and writes the recording and the last lines before it exits, on ⌘Q, the menu and the tray; summaries not finished are made the next time it opens. The same happens when the app is force quit: its background service notices and saves before it exits. On Windows, saving on quit and after a forced end has not been checked on a physical computer; the macOS Force Quit window, logging out and shutting down have not been tested.
+- Quitting Deban during a meeting keeps it. Deban ends the meeting and writes the recording and the last lines before it exits, on ⌘Q, the menu and the tray; summaries not finished are made the next time it opens. The same happens when the app is force quit: its background service notices and saves before it exits.
 - A forced end of the app no longer leaves its background service holding your data, which kept Deban from opening again.
 - While an ended meeting is still being processed, a note stays on screen, and quitting asks first.
 - When a meeting ends, its recording is now written first. Before, it was written only after part of the summary had come back from the AI provider, so quitting while a slow model was still working lost the whole recording.
@@ -51,6 +53,7 @@
 - Settings shows the space used by database backups and can delete them. After you confirm once, only the two newest copies made before a database upgrade are kept.
 - Text and Markdown files saved as UTF-8, UTF-16 with a byte order mark, Shift_JIS or GB18030 are read the same way on macOS and Windows. A file whose encoding cannot be told is not added; save it as UTF-8. If a file added earlier shows garbled characters, delete it and add it again.
 - Western European, Traditional Chinese and Korean text files that are not UTF-8 are now asked to be saved as UTF-8 first. Very short files can still be read wrongly without a message.
+- Text files in ISO-2022-JP, an older Japanese email encoding, are not detected: they are added with unreadable text and no message. Save them as UTF-8 first.
 
 ### Known issues
 
