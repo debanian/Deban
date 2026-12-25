@@ -238,6 +238,9 @@ def _open():
     global _conn
     # Nothing below may change an earlier version's data without a copy.
     upgrade_backup.require()
+    if upgrade_backup.unusable:
+        # Damaged too far to work with. It is not opened, so it stays as it is.
+        raise sqlite3.DatabaseError("database disk image is malformed")
     # Settings first: they tell an upgrade from a new installation by
     # whether a database already exists.
     config.load()
