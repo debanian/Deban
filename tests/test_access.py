@@ -146,6 +146,26 @@ print(json.dumps([r.status_code, r.text, sorted(h for h in r.headers if h.starts
 """)
         self.assertEqual(out, [204, "", []])
 
+    def test_the_shells_key_reads_one_thing_only(self):
+        out = self.run_app("""
+key = "k" * 43
+access.set_shell_key(key)
+shell = {"Authorization": "Deban-Shell " + key}
+answer = anyone.get("/api/shell/status", headers=shell)
+print(json.dumps({"fields": sorted(answer.json()), "status": [
+    answer.status_code,
+    status(ours, "GET", "/api/shell/status"),
+    status(anyone, "GET", "/api/shell/status"),
+    status(anyone, "GET", "/api/shell/status", headers={"Authorization": "Deban-Shell " + "x" * 43}),
+    status(anyone, "GET", "/api/shell/status", headers={"Authorization": "Bearer " + key}),
+    status(anyone, "POST", "/api/shell/status", headers=shell),
+    status(anyone, "GET", "/api/status", headers=shell),
+    status(anyone, "GET", "/api/export/missing", headers=shell),
+]}))
+""")
+        self.assertEqual(out["status"], [200, 200, 401, 401, 401, 401, 401, 401])
+        self.assertEqual(out["fields"], ["archiving", "state", "ui_lang"])
+
     def test_a_launch_code_works_once(self):
         out = self.run_app("""
 code = access.add_code()
@@ -268,7 +288,7 @@ class StartTests(unittest.TestCase):
         code = "desktop-launch-code-" + os.urandom(16).hex()
         process, out = self.start(data, port, MC_OPEN_CODE_STDIN="1")
         instance = os.urandom(32).hex()
-        process.stdin.write(code + "\n" + instance + "\n")
+        process.stdin.write(code + "\n" + instance + "\n" + os.urandom(32).hex() + "\n")
         process.stdin.flush()
         self.wait(process, port, out)
         base = f"http://127.0.0.1:{port}"

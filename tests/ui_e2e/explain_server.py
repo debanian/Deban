@@ -63,7 +63,9 @@ NATIVE = {
            "negative": "すみません、確認してからお返事させてください。", "summary": "新しい資料の締め切りは金曜日", "todo": "資料を確認する"},
 }[UI]
 if os.environ.get("MARKUP"):
-    NATIVE = {**NATIVE, "ask": "<b onclick=alert(1)>bold</b>", "reply": "<img src=x onerror=alert(1)>"}
+    # Still Chinese sentences: an explanation in another language is left out.
+    NATIVE = {**NATIVE, "ask": "对方问你<b onclick=alert(1)>什么时候</b>能看完这份资料。",
+              "reply": "我确认一下，马上回复您。<img src=x onerror=alert(1)>"}
 
 counts = {"requests": [], "explanation_sent_at": None, "alert_sent_at": None}
 

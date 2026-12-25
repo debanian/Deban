@@ -33,7 +33,10 @@ import json, pathlib
 from fastapi.testclient import TestClient
 from app import config, exporter
 from app.server import app
-asked = TestClient(app, base_url="http://127.0.0.1:8765").get("/api/export/missing")
+refused = TestClient(app, base_url="http://127.0.0.1:8765").get("/api/export/missing").status_code
+assert refused == 401, refused
+asked = TestClient(app, base_url="http://127.0.0.1:8765",
+                   headers={"Authorization": "Bearer " + __import__("app.access").access.token()}).get("/api/export/missing")
 result = exporter.export_archive(pathlib.Path(%r))
 print(json.dumps({"asked": asked.json(), "result": result}))
 """

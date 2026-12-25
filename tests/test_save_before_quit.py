@@ -2,6 +2,8 @@
 import json
 import os
 import pathlib
+import re
+import secrets
 import signal
 import socket
 import subprocess
@@ -214,23 +216,45 @@ class ServiceTests(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.data = pathlib.Path(folder.name)
         self.port = free_port()
+        self.codes, self.tokens = {}, {}
         (self.data / "config.json").write_text(json.dumps({"ui_lang": "zh"}), encoding="utf-8")
 
     def start(self, pipe=True, as_shipped=False):
         env = {**os.environ, "MC_DATA_DIR": str(self.data), "MC_PORT": str(self.port), "HOME": str(self.data),
-               "PYTHONUTF8": "1", "MC_PARENT_PIPE": "1" if pipe else ""}
+               "PYTHONUTF8": "1", "MC_PARENT_PIPE": "1" if pipe else "",
+               "MC_OPEN_CODE_STDIN": "1"}
         env.pop("MC_DESKTOP_NATIVE_AUDIO", None)
         command = [str(ROOT / "main.py")] if as_shipped else ["-c", SERVICE, str(ROOT)]
         process = subprocess.Popen([sys.executable, *command], env=env, cwd=ROOT,
                                    stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         self.addCleanup(lambda: (process.kill(), process.wait(), process.stdin and process.stdin.close()))
+        # What a desktop shell sends first, down the pipe it then keeps open.
+        process.code, process.instance, key = (secrets.token_urlsafe(32) for _ in range(3))
+        process.stdin.write(f"{process.code}\n{process.instance}\n{key}\n".encode())
+        process.stdin.flush()
+        self.codes[self.port] = process.code
+        self.tokens.pop(self.port, None)  # every start has its own
         return process
+
+    def open_link(self, code):
+        with urllib.request.urlopen(f"http://127.0.0.1:{self.port}/open?code={code}", timeout=10) as page:
+            return page.read().decode()
+
+    def sign_in(self):
+        """Exchange the launch code for the token, as the window does. The page
+        shown while waiting does not take the code, so it is still good later."""
+        if self.port not in self.tokens:
+            found = re.search(r"setItem\('deban_token', \"([^\"]+)\"\)", self.open_link(self.codes[self.port]))
+            if found:
+                self.tokens[self.port] = found.group(1)
+        return self.tokens.get(self.port)
 
     def call(self, path, body=None, raw=None):
         data = raw if raw is not None else None if body is None else json.dumps(body).encode()
         request = urllib.request.Request(f"http://127.0.0.1:{self.port}{path}", data=data,
                                          headers={"Content-Type": "application/json",
-                                                  "Origin": f"http://127.0.0.1:{self.port}"})
+                                                  "Origin": f"http://127.0.0.1:{self.port}",
+                                                  "Authorization": f"Bearer {self.tokens.get(self.port)}"})
         with urllib.request.urlopen(request, timeout=10) as response:
             return json.loads(response.read())
 
@@ -238,6 +262,7 @@ class ServiceTests(unittest.TestCase):
         end = time.monotonic() + 90
         while time.monotonic() < end:
             try:
+                self.sign_in()
                 status = self.call("/api/status")
                 if want(status):
                     return status
@@ -307,6 +332,11 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual(status["message"], "正在等上一次的录音保存完…")
         with urllib.request.urlopen(f"http://127.0.0.1:{self.port}/", timeout=10) as page:
             self.assertIn("正在等上一次的录音保存完", page.read().decode())
+        # The shell's health check and the window's link work while waiting.
+        with urllib.request.urlopen(f"http://127.0.0.1:{self.port}/health", timeout=10) as health:
+            self.assertEqual((health.status, health.headers["X-Deban-Instance"]), (204, second.instance))
+        self.assertIn("正在等上一次的录音保存完", self.open_link(second.code))
+        self.assertIsNone(self.sign_in())
         first.stdin.close()
         first.wait(60)
         first.stdin = None

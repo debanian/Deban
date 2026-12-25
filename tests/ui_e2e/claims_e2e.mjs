@@ -11,6 +11,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import assert from 'node:assert/strict'
+import { authorised, launchCodes, openWindow } from './access.mjs'
 
 const root = resolve(import.meta.dirname, '../..')
 const playwright = createRequire(join(root, 'ui/package.json'))('playwright')
@@ -20,12 +21,14 @@ const PORT = Number(process.env.E2E_PORT || 28766)
 const BASE = `http://127.0.0.1:${PORT}`
 
 const dir = mkdtempSync(join(tmpdir(), 'deban-claims-e2e-'))
+const codes = launchCodes()
 const server = spawn(python, [join(root, 'tests/ui_e2e/claims_server.py')], {
   env: { ...process.env, MC_DATA_DIR: join(dir, 'data'), HOME: dir, XDG_DATA_HOME: join(dir, 'xdg'),
-         MC_PORT: String(PORT), HF_HUB_OFFLINE: '1' },
+         MC_PORT: String(PORT), HF_HUB_OFFLINE: '1', ...codes },
   stdio: ['ignore', 'ignore', 'inherit'],
 })
-const get = async (path) => (await fetch(`${BASE}/api${path}`)).json()
+let call
+const get = async (path) => (await call(`/api${path}`)).json()
 const until = async (read, want, what) => {
   let got
   for (let i = 0; i < 100; i++) {
@@ -41,9 +44,10 @@ let browser
 try {
   for (let i = 0; ; i++) {
     if (server.exitCode !== null || i > 300) throw new Error('test server did not start')
-    try { if ((await fetch(`${BASE}/api/status`)).ok) break } catch {}
+    try { if ((await fetch(`${BASE}/health`)).ok) break } catch {}
     await new Promise((r) => setTimeout(r, 200))
   }
+  call = await authorised(BASE, codes.E2E_CODE_SCRIPT)
   browser = await playwright[engine].launch({ executablePath: process.env.BROWSER_PATH || undefined })
   const context = await browser.newContext({ viewport: { width: 1280, height: 860 } })
   await context.addInitScript(() => {
@@ -56,7 +60,7 @@ try {
   const errors = []
   // (Pausing below can cut short the player's own play() call; that one is the test's doing.)
   page.on('pageerror', (e) => { if (!/interrupted by a call to pause/.test(String(e))) errors.push(String(e)) })
-  await page.goto(BASE)
+  await openWindow(page, BASE, codes.E2E_CODE_BROWSER)
   const nav = (name) => page.locator('.navlink', { hasText: name }).click()
 
   // --- History: replay, edit, split, notes, search -------------------------
@@ -147,7 +151,7 @@ try {
     await until(async () => (await get(`/meeting/${meeting}`)).meeting.title, (t) => t === '予算', 'title not saved')
     step('Enter that confirms an input method candidate does not submit; the next Enter does')
 
-    await fetch(`${BASE}/api/meeting/end`, { method: 'POST' })
+    await call('/api/meeting/end', { method: 'POST' })
   }
 
   assert.deepEqual(errors, [])

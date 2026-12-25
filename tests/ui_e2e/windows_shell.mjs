@@ -46,7 +46,7 @@ const diagnose = () => {
   console.log(run("Get-CimInstance Win32_Process | Where-Object Name -match 'deban|python|webview2' | Select-Object ProcessId,ParentProcessId,Name | Format-Table | Out-String"))
   console.log(run("Get-NetTCPConnection -State Listen -LocalAddress 127.0.0.1 -ErrorAction SilentlyContinue | Select-Object LocalPort,OwningProcess | Format-Table | Out-String"))
   console.log(run("Get-CimInstance Win32_Process -Filter \"Name='msedgewebview2.exe'\" | Select-Object -First 1 -ExpandProperty CommandLine"))
-  const log = join(process.env.LOCALAPPDATA, 'Deban', 'logs', 'backend.log')
+  const log = join(process.env.LOCALAPPDATA, 'Deban-Desktop', 'logs', 'backend.log')
   console.log('backend.log:', existsSync(log) ? hide(readFileSync(log, 'utf8')).split('\n').slice(-40).join('\n') : 'missing')
 }
 
@@ -116,7 +116,7 @@ try {
     const p = join(dir, n)
     return statSync(p).isDirectory() ? files(p) : [p]
   }) : []
-  const written = [...files(data), ...files(join(process.env.LOCALAPPDATA, 'Deban', 'logs'))]
+  const written = [...files(data), ...files(join(process.env.LOCALAPPDATA, 'Deban-Desktop', 'logs'))]
   assert.ok(written.length > 0)
   for (const file of written) {
     let content
