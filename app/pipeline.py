@@ -1115,7 +1115,7 @@ class Pipeline:
                 if item.get("text") and not item.get("native")))
             for start in range(0, len(wanted), batch):
                 texts = wanted[start:start + batch]
-                got = native_text.translate(self.llm, texts, native, self.reasoning._names(), timeout=45.0)
+                got = native_text.translate(self.llm, texts, native, self.reasoning._names(), timeout=60.0)
                 meanings = {text: meaning for text, meaning in zip(texts, got) if meaning}
                 row = db.query_one(columns, (mid,))
                 if not row:  # deleted meanwhile
