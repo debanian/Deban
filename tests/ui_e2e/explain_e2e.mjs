@@ -9,6 +9,7 @@ import { mkdtempSync, mkdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import assert from 'node:assert/strict'
+import { authorised, launchCodes, openWindow } from './access.mjs'
 
 const root = resolve(import.meta.dirname, '../..')
 const { chromium } = createRequire(join(root, 'ui/package.json'))('playwright')
@@ -19,14 +20,15 @@ const PORT = Number(process.env.E2E_PORT || 28766)
 const BASE = `http://127.0.0.1:${PORT}`
 
 async function serve(dir, env) {
+  const codes = launchCodes()
   const server = spawn(python, [join(root, 'tests/ui_e2e/explain_server.py')], {
     env: { ...process.env, MC_DATA_DIR: join(dir, 'data'), HOME: dir, XDG_DATA_HOME: join(dir, 'xdg'),
-           MC_PORT: String(PORT), HF_HUB_OFFLINE: '1', ...env },
+           MC_PORT: String(PORT), HF_HUB_OFFLINE: '1', ...codes, ...env },
     stdio: ['ignore', 'ignore', 'inherit'],
   })
   for (let i = 0; i < 300; i++) {
     if (server.exitCode !== null) throw new Error('test server exited')
-    try { if ((await fetch(`${BASE}/__test`)).ok) return server } catch {}
+    try { if ((await fetch(`${BASE}/health`)).ok) return { server, codes, call: await authorised(BASE, codes.E2E_CODE_SCRIPT) } } catch {}
     await new Promise((r) => setTimeout(r, 200))
   }
   throw new Error('test server did not start')
@@ -40,7 +42,7 @@ try {
   for (const [ui, src, explained, ruby, markup] of RUNS) {
     const name = `${ui}-meeting-${src}${markup ? '-markup' : ''}`
     const dir = mkdtempSync(join(tmpdir(), 'deban-e2e-'))
-    const server = await serve(dir, { UI_LANG: ui, SRC_LANG: src, ...(markup ? { MARKUP: '1' } : {}) })
+    const { server, codes, call } = await serve(dir, { UI_LANG: ui, SRC_LANG: src, ...(markup ? { MARKUP: '1' } : {}) })
     const context = await browser.newContext({ viewport: { width: 1280, height: 860 } })
     try {
       await context.addInitScript((lang) => {
@@ -56,14 +58,14 @@ try {
       page.on('dialog', (d) => { errors.push('script ran: ' + d.message()); d.dismiss() })
       page.on('request', (r) => { if (!r.url().startsWith(BASE) && !/^(data|blob):/.test(r.url())) errors.push('external request ' + r.url()) })
       const shot = (step) => markup ? null : page.screenshot({ path: join(out, `${name}-${step}.png`), animations: 'disabled' })
-      const counts = async () => (await fetch(`${BASE}/__test`)).json()
+      const counts = async () => (await call('/__test')).json()
 
-      await page.goto(BASE)
+      await openWindow(page, BASE, codes.E2E_CODE_BROWSER)
       await page.locator('.start-btn').click()
       await page.locator('.live').waitFor()
       // Alerts raised while the page is still connecting are not popped up.
       await page.waitForTimeout(2000)
-      await fetch(`${BASE}/__test/say`)
+      await call('/__test/say')
 
       const card = page.locator('.iv-card:not(.pending)')
       await card.waitFor({ timeout: 8000 })
@@ -100,10 +102,10 @@ try {
       assert.deepEqual((await counts()).requests.filter((r) => r[0] !== 'other'),
         [['alert', explained], ['stances', false]], name)
 
-      await fetch(`${BASE}/api/meeting/end`, { method: 'POST' })
+      await call('/api/meeting/end', { method: 'POST' })
       let meeting
       for (let i = 0; i < 100 && !meeting; i++) {
-        meeting = (await (await fetch(`${BASE}/api/history`)).json()).find((m) => m.status === 'done')
+        meeting = (await (await call('/api/history')).json()).find((m) => m.status === 'done')
         await page.waitForTimeout(200)
       }
       assert.ok(meeting, `${name}: meeting was not archived`)

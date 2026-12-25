@@ -80,5 +80,10 @@ def counted_start(*args, **kwargs):
 pipeline.start_meeting = counted_start
 app.router.routes.insert(0, __import__("fastapi").routing.APIRoute("/__test", lambda: counts, methods=["GET"]))
 
+from app import access
+
+for name in ("E2E_CODE_SCRIPT", "E2E_CODE_BROWSER"):
+    access.add_code(os.environ[name])
+
 uvicorn.run(app, host="127.0.0.1", port=config.get("port"), log_level="warning", access_log=False,
             timeout_graceful_shutdown=1)
