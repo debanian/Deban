@@ -83,7 +83,7 @@ export default function App() {
   const [mode, setMode] = useState('idle')
   const [llmOn, setLlmOn] = useState(false)
   const [llmError, setLlmError] = useState('')
-  const [alertMissed, setAlertMissed] = useState(false)
+  const [alertMissed, setAlertMissed] = useState('')
   const [ready, setReady] = useState(false)
   const [modelProg, setModelProg] = useState(null)
   useEffect(() => {
@@ -188,10 +188,10 @@ export default function App() {
           if (ev.text === 'audio_lost') flash(window.__DEBAN_DESKTOP__ === true ? 'desktopAudioLost' : 'captureLost')
           break
         case 'reset':
-          setUtts([]); setIvs([]); setCurrentIv(null); setSuggests({}); setAlertMissed(false)
+          setUtts([]); setIvs([]); setCurrentIv(null); setSuggests({}); setAlertMissed('')
           break
         case 'alert_missed':
-          setAlertMissed(true)
+          setAlertMissed(ev.reason || 'error')
           break
         case 'spk_suggest':
           setSuggests((m) => ({ ...m, [ev.spk]: { member: ev.member, name: ev.name } }))

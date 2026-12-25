@@ -3,7 +3,7 @@ import logging
 import threading
 import time
 
-from .. import config, db, explain, localization, native_text
+from .. import answers, config, db, explain, localization, native_text
 from ..context import profile, glossary, files
 from .. import memory
 from ..events import bus
@@ -89,14 +89,6 @@ def no_commitment_rule():
     meeting = str(config.get("src_lang") or "ja").split("-")[0]
     text = NO_COMMITMENT.get(localization.language(), NO_COMMITMENT["en"])
     return text.format(example=HOLDING_REPLY.get(meeting, HOLDING_REPLY["en"]))
-
-
-def _text(value):
-    """A field asked for as one string; models often answer with a list of points.
-    An object has no order to be read in, so it counts as nothing."""
-    if isinstance(value, list):
-        return " ".join(v.strip() for v in value if isinstance(v, str) and v.strip())
-    return "" if isinstance(value, dict) else str(value or "")
 
 
 class ReasoningEngine:
@@ -186,10 +178,10 @@ class ReasoningEngine:
         return "\n\n".join(parts)
 
     def _resolve_sources(self, data, meeting_id):
-        src = data.get("sources") or {}
+        src = answers.mapping(data.get("sources"), "sources")
         chunks = getattr(self, "_last_chunks", []) or []
         mats, seen = [], set()
-        for m in (src.get("materials") or []):
+        for m in answers.listed(src, "materials"):
             try:
                 i = int(str(m).upper().lstrip("M").strip()) - 1
             except Exception:
@@ -201,7 +193,7 @@ class ReasoningEngine:
                              "snippet": (c["text"] or "")[:120]})
         utts = []
         uids = []
-        for u in (src.get("utterances") or []):
+        for u in answers.listed(src, "utterances"):
             try:
                 uids.append(int(str(u).lstrip("#")))
             except Exception:
@@ -402,12 +394,19 @@ class ReasoningEngine:
 
         `stored` receives the alert as soon as it is written and `published` is
         marked once it has gone out, so a caller can tell how far a failure got."""
-        typ = str(data.get("type", "NONE")).upper()
+        typ = answers.text(data, "type").strip().upper()
+        said = answers.number(data, "confidence")
+        typed = typ in KNOWN_TYPES
+        if not typed:
+            if not any(answers.text(data, f).strip() for f in ("question", "reply_src", "reply_guide")):
+                raise LLMUnavailable("no_usable_answer")
+            typ, said = "CONSIDER", None  # no verdict, but something worth a look
+            data = {**data, "question": answers.text(data, "question").strip() or trigger_text}
         if typ == "RESPOND" and lane not in self.DIRECT_LANES:
             typ = "CONSIDER"
         typ0 = typ
-        conf = float(data.get("confidence") or 0)
-        why = str(data.get("why", "")).strip()
+        conf = 1.0 if said is None else said  # no readable confidence filters nothing
+        why = answers.text(data, "why").strip()
         thr = lambda k: float(config.get(f"{k}_threshold")) + self.lane_bumps.get(lane, 0.0)
         drop = ("llm_none", "") if typ0 == "NONE" else None
         if typ == "RESPOND" and conf < thr("respond"):
@@ -423,7 +422,7 @@ class ReasoningEngine:
             drop = ("ask_no_invite", "")
             typ = "NONE"
         if lane == "name_fuzzy":
-            if typ == "RESPOND" and conf >= 0.9:
+            if typ == "RESPOND" and said is not None and said >= 0.9:
                 pass
             elif typ in ("RESPOND", "CONSIDER"):
                 typ = "CONSIDER"
@@ -438,7 +437,7 @@ class ReasoningEngine:
                      _for_log(str(data.get("situation", "")).lower(), KNOWN_SITUATIONS))
             drop = ("agenda_report", str(data.get("situation", "")))
             typ = "NONE"
-        if lane in ("topic_keyword", "problem") and typ in ("RESPOND", "CONSIDER"):
+        if typed and lane in ("topic_keyword", "problem") and typ in ("RESPOND", "CONSIDER"):
             if str(data.get("situation", "")).lower() == "problem":
                 typ = "CONSIDER"
                 log.info("engine: lane=topic_keyword llm=%s situation=problem → CONSIDER", _for_log(typ0, KNOWN_TYPES))
@@ -452,7 +451,7 @@ class ReasoningEngine:
                          _for_log(typ, KNOWN_TYPES), _for_log(str(data.get("situation", "")).lower(), KNOWN_SITUATIONS))
                 drop = ("not_about_user", str(data.get("situation", "")))
                 typ = "NONE"
-        by = str(data.get("by") or self.disp(trigger_spk))
+        by = answers.text(data, "by") or self.disp(trigger_spk)
         if lane == "name":
             now_ = time.time()
             u_now = db.query_one("SELECT start_time FROM utterances WHERE id=?", (utterance_id,))
@@ -481,7 +480,7 @@ class ReasoningEngine:
                 self._log_near_miss(meeting_id, utterance_id, trigger_text, trigger_spk,
                                     lane, typ0, conf, why, reason=r, detail=d)
             return None
-        if isinstance(data.get("reply_guide"), list) and not _text(data["reply_guide"]) and not _text(data.get("reply_src")):
+        if isinstance(data.get("reply_guide"), list) and not answers.text(data, "reply_guide") and not answers.text(data, "reply_src"):
             raise LLMUnavailable("no_usable_answer")  # an alert with an empty list and nothing to say
         caps = {"CONTRIBUTE": int(config.get("contribute_max_per_meeting")),
                 "ASK": int(config.get("ask_max_per_meeting"))}
@@ -491,7 +490,7 @@ class ReasoningEngine:
             self._log_near_miss(meeting_id, utterance_id, trigger_text, trigger_spk, lane, typ0, conf, why,
                                 reason="cap", detail=f"{caps[typ]}")
             return None
-        question = _text(data.get("question"))
+        question = answers.text(data, "question")
         if lane != "name" and self._dedup(question, by, utterance_id):
             log.info("suppressed duplicate intervention for utt #%s", utterance_id)
             _dbg("NONE", "duplicate")
@@ -508,27 +507,29 @@ class ReasoningEngine:
         stance = str(data.get("stance", "neutral")).lower()
         if stance not in self.STYLES:
             stance = "neutral"
-        replies = {stance: {"guide": _text(data.get("reply_guide")), "guide_src": _text(data.get("reply_guide_src")),
-                            "src": _text(data.get("reply_src")), "out": _text(data.get("reply_out"))}}
+        replies = {stance: {"guide": answers.text(data, "reply_guide"), "guide_src": answers.text(data, "reply_guide_src"),
+                            "src": answers.text(data, "reply_src"), "out": answers.text(data, "reply_out")}}
         ask_native, explained = self._explanation(data, replies[stance]["src"])
         replies[stance].update(explained)
-        ctx_src = [str(c) for c in (data.get("context_points_src") or [])]
+        context = answers.strings(data, "context_points")
+        ctx_src = answers.strings(data, "context_points_src")
+        said_conf = 0 if said is None else said  # 0 is not shown
         iv_id = db.insert("interventions", {
             "meeting_id": meeting_id, "utterance_id": utterance_id, "latency_ms": tti_ms,
-            "type": typ, "confidence": conf, "urgency": str(data.get("urgency", "normal")),
-            "by_speaker": by, "question": question, "question_src": _text(data.get("question_src")),
-            "context": db.to_json([str(c) for c in data.get("context_points", [])]),
+            "type": typ, "confidence": said_conf, "urgency": answers.text(data, "urgency") or "normal",
+            "by_speaker": by, "question": question, "question_src": answers.text(data, "question_src"),
+            "context": db.to_json(context),
             "context_src": db.to_json(ctx_src),
-            "suggested_answer": _text(data.get("reply_src")),
-            "answer_explain": _text(data.get("reply_out")),
-            "reply_guide": _text(data.get("reply_guide")),
-            "reply_guide_src": _text(data.get("reply_guide_src")),
+            "suggested_answer": answers.text(data, "reply_src"),
+            "answer_explain": answers.text(data, "reply_out"),
+            "reply_guide": answers.text(data, "reply_guide"),
+            "reply_guide_src": answers.text(data, "reply_guide_src"),
             "stance": stance, "replies": db.to_json(replies),
-            "sources": db.to_json(sources), "why": why, "why_src": str(data.get("why_src", "")), "lane": lane,
+            "sources": db.to_json(sources), "why": why, "why_src": answers.text(data, "why_src"), "lane": lane,
             "facts": db.to_json(getattr(self, "_last_facts", []) or []),
             "ask_native": ask_native,
             "created_at": db.now()})
-        self.recent.append((question, by, time.time(), utterance_id, _text(data.get("reply_src")), trigger_spk,
+        self.recent.append((question, by, time.time(), utterance_id, answers.text(data, "reply_src"), trigger_spk,
                             float((u_row or {}).get("start_time") or 0) if u_row else None))
         self.meeting_counts[typ] = self.meeting_counts.get(typ, 0) + 1
         if getattr(self, "_last_facts", None):
@@ -537,13 +538,13 @@ class ReasoningEngine:
             except Exception:
                 pass
         ev = {"type": "intervention", "iv_id": iv_id, "uid": utterance_id, "kind": typ,
-              "confidence": conf, "by": by, "question": question, "question_src": _text(data.get("question_src")),
-              "why": why, "why_src": str(data.get("why_src", "")), "lane": lane,
-              "context": [str(c) for c in data.get("context_points", [])], "context_src": ctx_src,
-              "reply_src": _text(data.get("reply_src")),
-              "reply_out": _text(data.get("reply_out")),
-              "reply_guide": _text(data.get("reply_guide")),
-              "reply_guide_src": _text(data.get("reply_guide_src")),
+              "confidence": said_conf, "by": by, "question": question, "question_src": answers.text(data, "question_src"),
+              "why": why, "why_src": answers.text(data, "why_src"), "lane": lane,
+              "context": context, "context_src": ctx_src,
+              "reply_src": answers.text(data, "reply_src"),
+              "reply_out": answers.text(data, "reply_out"),
+              "reply_guide": answers.text(data, "reply_guide"),
+              "reply_guide_src": answers.text(data, "reply_guide_src"),
               "stance": stance, "replies": replies, "ask_native": ask_native,
               "sources": sources,
               "latency_ms": int((time.time() - t0) * 1000)}
@@ -595,13 +596,14 @@ class ReasoningEngine:
         if native:
             sys_p = f"{sys_p}\n\n{explain.instructions('stances', native)}"
             max_tokens, timeout = 1800, 45.0
-        data = self.llm.chat_json(sys_p, user_p, max_tokens=max_tokens, timeout=timeout, role="answer") or {}
+        data = self.llm.chat_json(sys_p, user_p, max_tokens=max_tokens, timeout=timeout, role="answer")
+        data = answers.mapping(data, "attitudes")
         added = {}
         for s in missing:
-            d = data.get(s) or {}
-            if d.get("src") or d.get("guide"):
-                replies[s] = {"guide": _text(d.get("guide")), "guide_src": _text(d.get("guide_src")),
-                              "src": _text(d.get("src")), "out": _text(d.get("out"))}
+            d = answers.mapping(data.get(s), s)
+            if answers.text(d, "src") or answers.text(d, "guide"):
+                replies[s] = {"guide": answers.text(d, "guide"), "guide_src": answers.text(d, "guide_src"),
+                              "src": answers.text(d, "src"), "out": answers.text(d, "out")}
                 if native:
                     names = [*self.speakers.known_names(), *(config.get("my_names") or []), config.get("self_name")]
                     replies[s].update(explain.reply_fields(replies[s]["src"], d.get("meaning"), d.get("ruby"), names))
@@ -627,10 +629,11 @@ class ReasoningEngine:
         sys_p = f"{sys_p}\n\n{no_commitment_rule()}"
         user_p = (f"Question: {iv['question']}\nCurrent guidance: {iv['reply_guide'] or ''}\nCurrent example: {iv['suggested_answer']}")
         data = self.llm.chat_json(sys_p, user_p, max_tokens=600, role="answer")
+        data = answers.mapping(data, "rewrite")
         if not data:
             return None
-        out = {"reply_guide": _text(data.get("reply_guide")), "reply_src": _text(data.get("reply_src")),
-               "reply_out": _text(data.get("reply_out"))}
+        out = {"reply_guide": answers.text(data, "reply_guide"), "reply_src": answers.text(data, "reply_src"),
+               "reply_out": answers.text(data, "reply_out")}
         db.execute("UPDATE interventions SET reply_guide=?, suggested_answer=?, answer_explain=?, user_action='refined' WHERE id=?",
                    (out["reply_guide"], out["reply_src"], out["reply_out"], iv_id))
         return out
