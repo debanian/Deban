@@ -51,9 +51,6 @@ CREATE TABLE IF NOT EXISTS utterances (
   translation TEXT DEFAULT '',
   corrected_text TEXT DEFAULT ''
 );
--- The meeting list counts lines per meeting. Without this it reads every line once
--- for every meeting, holding the database for minutes with a few hundred of them.
-CREATE INDEX IF NOT EXISTS idx_utterances_meeting ON utterances(meeting_id);
 CREATE TABLE IF NOT EXISTS speakers (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   name TEXT DEFAULT '',
@@ -209,95 +206,130 @@ END;
 """
 
 
+def carry_on_if_damaged(step):
+    """Data that was damaged before the upgrade must not stop the app at a step it
+    can do without. On sound data an error is an error, and so is a file that is
+    not a database at all."""
+    try:
+        step()
+    except sqlite3.DatabaseError as error:
+        damage = getattr(error, "sqlite_errorname", "").startswith(("SQLITE_CORRUPT", "SQLITE_CONSTRAINT"))
+        if not (damage and upgrade_backup.data_is_damaged()):
+            raise
+        log.warning("db: a step was skipped on damaged data: %s", describe(error))
+
+
 def conn():
     global _conn
     with _lock:
         if _conn is None:
-            # Nothing below may change an earlier version's data without a copy.
-            upgrade_backup.require()
-            # Settings first: they tell an upgrade from a new installation by
-            # whether a database already exists.
-            config.load()
-            path = DATA_DIR / "database.sqlite"
-            _conn = sqlite3.connect(path, check_same_thread=False)
-            _conn.row_factory = sqlite3.Row
-            _conn.execute("PRAGMA journal_mode=WAL")
-            # Deleted rows are overwritten, so erased text is not left readable in the file.
-            _conn.execute("PRAGMA secure_delete=ON")
-            _conn.execute("PRAGMA foreign_keys=ON")
-            uv = int(_conn.execute("PRAGMA user_version").fetchone()[0])
-            if uv > SCHEMA_VERSION:
-                _conn.close(); _conn = None
-                raise DBTooNew(f"database schema v{uv} is newer than this app supports (v{SCHEMA_VERSION}); please update Deban")
-            had_tables = _conn.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='table'").fetchone()[0] > 0
-            if uv < SCHEMA_VERSION and had_tables:
-                _snapshot_before_migration(path, uv)
-            _conn.executescript(SCHEMA)
-            cols = [r[1] for r in _conn.execute("PRAGMA table_info(meeting_contexts)")]
-            if cols and "name" not in cols:
-                _conn.executescript("""
-                    CREATE TABLE meeting_contexts_new (
-                      meeting_id INTEGER NOT NULL REFERENCES meetings(id) ON DELETE CASCADE,
-                      context_id INTEGER NOT NULL, name TEXT DEFAULT '',
-                      PRIMARY KEY (meeting_id, context_id));
-                    INSERT INTO meeting_contexts_new
-                      SELECT mc.meeting_id, mc.context_id, COALESCE(c.name, '')
-                      FROM meeting_contexts mc LEFT JOIN contexts c ON c.id = mc.context_id;
-                    DROP TABLE meeting_contexts;
-                    ALTER TABLE meeting_contexts_new RENAME TO meeting_contexts;
-                """)
-            for mig in ("ALTER TABLE meeting_participants ADD COLUMN name TEXT DEFAULT ''",
-                        "ALTER TABLE meetings ADD COLUMN max_spk INTEGER DEFAULT 0",
-                        "ALTER TABLE meetings ADD COLUMN summary TEXT DEFAULT '[]'",
-                        "ALTER TABLE meetings ADD COLUMN todos TEXT DEFAULT '[]'",
-                        "ALTER TABLE meetings ADD COLUMN decisions TEXT DEFAULT '[]'",
-                        "ALTER TABLE interventions ADD COLUMN latency_ms INTEGER DEFAULT 0",
-                        "ALTER TABLE interventions ADD COLUMN reply_guide TEXT DEFAULT ''",
-                        "ALTER TABLE interventions ADD COLUMN reply_guide_src TEXT DEFAULT ''",
-                        "ALTER TABLE interventions ADD COLUMN question_src TEXT DEFAULT ''",
-                        "ALTER TABLE interventions ADD COLUMN why_src TEXT DEFAULT ''",
-                        "ALTER TABLE interventions ADD COLUMN context_src TEXT DEFAULT '[]'",
-                        "ALTER TABLE interventions ADD COLUMN stance TEXT DEFAULT ''",
-                        "ALTER TABLE interventions ADD COLUMN replies TEXT DEFAULT '{}'",
-                        "ALTER TABLE topics ADD COLUMN title_src TEXT DEFAULT ''",
-                        "ALTER TABLE meetings ADD COLUMN prev_meeting_id INTEGER",
-                        "ALTER TABLE interventions ADD COLUMN facts TEXT DEFAULT '[]'",
-                        "ALTER TABLE my_facts ADD COLUMN used_at REAL",
-                        "ALTER TABLE my_facts ADD COLUMN people TEXT",
-                        "ALTER TABLE near_misses ADD COLUMN reason TEXT DEFAULT ''",
-                        "ALTER TABLE interventions ADD COLUMN verdict TEXT",
-                        "ALTER TABLE near_misses ADD COLUMN detail TEXT DEFAULT ''",
-                        "ALTER TABLE meetings ADD COLUMN starred INTEGER DEFAULT 0",
-                        "ALTER TABLE meetings ADD COLUMN memo TEXT DEFAULT ''",
-                        "ALTER TABLE meetings ADD COLUMN translate_on INTEGER DEFAULT 1",
-                        "ALTER TABLE meeting_contexts ADD COLUMN priority INTEGER DEFAULT 1",
-                        "ALTER TABLE meetings ADD COLUMN series_id INTEGER",
-                        "ALTER TABLE meetings ADD COLUMN series_digest TEXT DEFAULT ''",
-                        "ALTER TABLE interventions ADD COLUMN sources TEXT DEFAULT ''",
-                        "ALTER TABLE interventions ADD COLUMN why TEXT DEFAULT ''",
-                        "ALTER TABLE interventions ADD COLUMN lane TEXT DEFAULT ''",
-                        "ALTER TABLE speakers ADD COLUMN note TEXT DEFAULT ''",
-                        "ALTER TABLE speakers ADD COLUMN grp TEXT DEFAULT ''",
-                        "ALTER TABLE interventions ADD COLUMN ask_native TEXT DEFAULT ''"):
-                try:
-                    _conn.execute(mig)
-                except Exception:
-                    pass
-            for t in ("meetings", "speakers", "contexts"):
-                try:
-                    _conn.execute(f"ALTER TABLE {t} ADD COLUMN uuid TEXT")
-                except Exception:
-                    pass
-                _conn.execute(f"UPDATE {t} SET uuid = lower(hex(randomblob(16))) WHERE uuid IS NULL OR uuid = ''")
-                _conn.execute(f"CREATE INDEX IF NOT EXISTS idx_{t}_uuid ON {t}(uuid)")
-            if uv < SCHEMA_VERSION:
-                _conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
-                if had_tables:
-                    log.info("db: schema migrated v%s → v%s", uv, SCHEMA_VERSION)
-            _conn.commit()
-            if uv < SCHEMA_VERSION and had_tables:
-                prune_upgrade_backups()  # only once the upgrade has succeeded
+            try:
+                _open()
+            except Exception:
+                # A half-prepared connection must not be used by the next caller.
+                if _conn is not None:
+                    _conn.close()
+                    _conn = None
+                raise
         return _conn
+
+
+def _open():
+    global _conn
+    # Nothing below may change an earlier version's data without a copy.
+    upgrade_backup.require()
+    # Settings first: they tell an upgrade from a new installation by
+    # whether a database already exists.
+    config.load()
+    path = DATA_DIR / "database.sqlite"
+    _conn = sqlite3.connect(path, check_same_thread=False)
+    _conn.row_factory = sqlite3.Row
+    _conn.execute("PRAGMA journal_mode=WAL")
+    # Deleted rows are overwritten, so erased text is not left readable in the file.
+    _conn.execute("PRAGMA secure_delete=ON")
+    _conn.execute("PRAGMA foreign_keys=ON")
+    uv = int(_conn.execute("PRAGMA user_version").fetchone()[0])
+    if uv > SCHEMA_VERSION:
+        _conn.close(); _conn = None
+        raise DBTooNew(f"database schema v{uv} is newer than this app supports (v{SCHEMA_VERSION}); please update Deban")
+    had_tables = _conn.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='table'").fetchone()[0] > 0
+    if uv < SCHEMA_VERSION and had_tables:
+        _snapshot_before_migration(path, uv)
+    _conn.executescript(SCHEMA)
+    cols = [r[1] for r in _conn.execute("PRAGMA table_info(meeting_contexts)")]
+    if cols and "name" not in cols:
+        _conn.executescript("""
+            CREATE TABLE meeting_contexts_new (
+              meeting_id INTEGER NOT NULL REFERENCES meetings(id) ON DELETE CASCADE,
+              context_id INTEGER NOT NULL, name TEXT DEFAULT '',
+              PRIMARY KEY (meeting_id, context_id));
+            INSERT INTO meeting_contexts_new
+              SELECT mc.meeting_id, mc.context_id, COALESCE(c.name, '')
+              FROM meeting_contexts mc LEFT JOIN contexts c ON c.id = mc.context_id;
+            DROP TABLE meeting_contexts;
+            ALTER TABLE meeting_contexts_new RENAME TO meeting_contexts;
+        """)
+    for mig in ("ALTER TABLE meeting_participants ADD COLUMN name TEXT DEFAULT ''",
+                "ALTER TABLE meetings ADD COLUMN max_spk INTEGER DEFAULT 0",
+                "ALTER TABLE meetings ADD COLUMN summary TEXT DEFAULT '[]'",
+                "ALTER TABLE meetings ADD COLUMN todos TEXT DEFAULT '[]'",
+                "ALTER TABLE meetings ADD COLUMN decisions TEXT DEFAULT '[]'",
+                "ALTER TABLE interventions ADD COLUMN latency_ms INTEGER DEFAULT 0",
+                "ALTER TABLE interventions ADD COLUMN reply_guide TEXT DEFAULT ''",
+                "ALTER TABLE interventions ADD COLUMN reply_guide_src TEXT DEFAULT ''",
+                "ALTER TABLE interventions ADD COLUMN question_src TEXT DEFAULT ''",
+                "ALTER TABLE interventions ADD COLUMN why_src TEXT DEFAULT ''",
+                "ALTER TABLE interventions ADD COLUMN context_src TEXT DEFAULT '[]'",
+                "ALTER TABLE interventions ADD COLUMN stance TEXT DEFAULT ''",
+                "ALTER TABLE interventions ADD COLUMN replies TEXT DEFAULT '{}'",
+                "ALTER TABLE topics ADD COLUMN title_src TEXT DEFAULT ''",
+                "ALTER TABLE meetings ADD COLUMN prev_meeting_id INTEGER",
+                "ALTER TABLE interventions ADD COLUMN facts TEXT DEFAULT '[]'",
+                "ALTER TABLE my_facts ADD COLUMN used_at REAL",
+                "ALTER TABLE my_facts ADD COLUMN people TEXT",
+                "ALTER TABLE near_misses ADD COLUMN reason TEXT DEFAULT ''",
+                "ALTER TABLE interventions ADD COLUMN verdict TEXT",
+                "ALTER TABLE near_misses ADD COLUMN detail TEXT DEFAULT ''",
+                "ALTER TABLE meetings ADD COLUMN starred INTEGER DEFAULT 0",
+                "ALTER TABLE meetings ADD COLUMN memo TEXT DEFAULT ''",
+                "ALTER TABLE meetings ADD COLUMN translate_on INTEGER DEFAULT 1",
+                "ALTER TABLE meeting_contexts ADD COLUMN priority INTEGER DEFAULT 1",
+                "ALTER TABLE meetings ADD COLUMN series_id INTEGER",
+                "ALTER TABLE meetings ADD COLUMN series_digest TEXT DEFAULT ''",
+                "ALTER TABLE interventions ADD COLUMN sources TEXT DEFAULT ''",
+                "ALTER TABLE interventions ADD COLUMN why TEXT DEFAULT ''",
+                "ALTER TABLE interventions ADD COLUMN lane TEXT DEFAULT ''",
+                "ALTER TABLE speakers ADD COLUMN note TEXT DEFAULT ''",
+                "ALTER TABLE speakers ADD COLUMN grp TEXT DEFAULT ''",
+                "ALTER TABLE interventions ADD COLUMN ask_native TEXT DEFAULT ''"):
+        try:
+            _conn.execute(mig)
+        except Exception:
+            pass
+    for t in ("meetings", "speakers", "contexts"):
+        try:
+            _conn.execute(f"ALTER TABLE {t} ADD COLUMN uuid TEXT")
+        except Exception:
+            pass
+        # Each on its own: a step that fails on damaged data rolls back the whole
+        # transaction, which must not take another step's work with it.
+        _conn.commit()
+        carry_on_if_damaged(lambda: _conn.execute(
+            f"UPDATE {t} SET uuid = lower(hex(randomblob(16))) WHERE uuid IS NULL OR uuid = ''"))
+        _conn.commit()
+        carry_on_if_damaged(lambda: _conn.execute(f"CREATE INDEX IF NOT EXISTS idx_{t}_uuid ON {t}(uuid)"))
+    # The meeting list counts lines per meeting. Without this it reads every
+    # line once for every meeting, holding the database for minutes with a
+    # few hundred of them.
+    carry_on_if_damaged(lambda: _conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_utterances_meeting ON utterances(meeting_id)"))
+    if uv < SCHEMA_VERSION:
+        _conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+        if had_tables:
+            log.info("db: schema migrated v%s → v%s", uv, SCHEMA_VERSION)
+    _conn.commit()
+    if uv < SCHEMA_VERSION and had_tables:
+        prune_upgrade_backups()  # only once the upgrade has succeeded
 
 
 def classify_error(e):
@@ -512,7 +544,8 @@ def backup_summary():
         return {"count": len(paths), "bytes": total}
 
     return {"periodic": size(_periodic_backups()), "upgrade": size(_upgrade_backups()),
-            "earlier": {"count": len(upgrade_backup.kept()), "bytes": upgrade_backup.size()},
+            "earlier": {"count": len(upgrade_backup.kept()), "bytes": upgrade_backup.size(),
+                        "damaged": upgrade_backup.has_as_is_copy()},
             "upgrade_keep": UPGRADE_KEEP, "cleanup_agreed": _cleanup_marker().exists()}
 
 

@@ -33,8 +33,9 @@ class SpeakerStore:
         self._load_self()
 
     def _load(self):
+        rows = []
         try:
-            rows = db.query("SELECT * FROM speakers ORDER BY id")
+            db.carry_on_if_damaged(lambda: rows.extend(db.query("SELECT * FROM speakers ORDER BY id")))
         except upgrade_backup.BackupFailed:
             return  # the window says why; loaded again once a copy exists
         for r in rows:

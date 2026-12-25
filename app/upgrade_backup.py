@@ -1,7 +1,9 @@
 """Before 1.0.3 changes data an earlier version wrote, it keeps a copy.
 
 Nothing is written to the original files until a copy has been made and checked:
-they are copied byte for byte into a working folder, and SQLite works on those. The result stays in backups/ until the user deletes it; neither of the
+they are copied byte for byte into a working folder, and SQLite works on those.
+Data that is already damaged cannot pass that check, so then the byte-for-byte
+copy is what is kept, and the app starts. The result stays in backups/ until the user deletes it; neither of the
 automatic clean-ups of that folder matches its name.
 """
 import hashlib
@@ -17,10 +19,15 @@ PREFIX = "before-1.0.3-"
 SMALL_FILES = ("config.json", "glossary.txt", "profile.yaml")
 MARGIN = 100 * 1024 * 1024
 TABLES = {"meeting": "meetings", "context": "contexts", "speaker": "speakers"}
+AS_IS = "copied-as-is"           # in a kept folder: the data was damaged
+DAMAGE_SEEN = "data-was-damaged"  # in the data folder: stays after the copy is deleted
+# What SQLite reports when the disk is in the way, not the data.
+DISK_TROUBLE = ("SQLITE_FULL", "SQLITE_IOERR", "SQLITE_CANTOPEN", "SQLITE_READONLY", "SQLITE_NOMEM",
+                "SQLITE_BUSY", "SQLITE_LOCKED", "SQLITE_PERM")
 
 
 class BackupFailed(Exception):
-    """reason: "space" (need is in bytes), "copy", "check", or "busy" while it is being made."""
+    """reason: "space" (need is in bytes), "copy", or "busy" while it is being made."""
 
     def __init__(self, reason, need=0, detail=""):
         super().__init__(f"could not keep a copy of the earlier data ({reason})")
@@ -79,6 +86,53 @@ def wait():
     waiting = config.hold_defaults = True
 
 
+def _copy(source, target):
+    shutil.copyfile(source, target)
+    if _digest(target) != _digest(source):
+        raise BackupFailed("copy")
+
+
+def _write_checked_copy(parts, name, work):
+    """One database file, rewritten and checked. False when the data itself does
+    not allow that."""
+    for part in parts:
+        _copy(part, work / part.name)
+    out = work / "kept" / name
+    try:
+        source = sqlite3.connect(work / name)
+        try:
+            if _changed_by_this_version(source):
+                return None  # the change was still only in the write-ahead log
+            counts = _counts(source)
+            if not counts:
+                return None
+            version = source.execute("PRAGMA user_version").fetchone()[0]
+            source.execute("VACUUM INTO ?", (str(out),))
+        finally:
+            source.close()
+        copy = _read_only(out)
+        try:
+            return (copy.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+                    and copy.execute("PRAGMA user_version").fetchone()[0] == version
+                    and _counts(copy) == counts)
+        finally:
+            copy.close()
+    except sqlite3.Error as error:
+        if getattr(error, "sqlite_errorname", "").startswith(DISK_TROUBLE):
+            raise
+        return False
+
+
+def _same_as_is_copy(parts):
+    """A damaged database is looked at again at each start until it has been
+    changed; one copy of the same bytes is enough."""
+    for folder in kept():
+        if (folder / AS_IS).exists() and all(
+                (folder / part.name).is_file() and _digest(folder / part.name) == _digest(part) for part in parts):
+            return folder
+    return None
+
+
 def keep():
     """Returns the folder made, or None when there was nothing to keep."""
     database = config.DATA_DIR / "database.sqlite"
@@ -96,29 +150,20 @@ def keep():
             raise BackupFailed("space", need)
         out = work / "kept"
         out.mkdir(parents=True)
-        for part in parts:
-            shutil.copyfile(part, work / part.name)
-            if _digest(work / part.name) != _digest(part):
-                raise BackupFailed("copy")
-        source = sqlite3.connect(work / database.name)
-        try:
-            if _changed_by_this_version(source):
-                return None  # the change was still only in the write-ahead log
-            counts = _counts(source)
-            if not counts:
-                return None
-            version = source.execute("PRAGMA user_version").fetchone()[0]
-            source.execute("VACUUM INTO ?", (str(out / database.name),))
-        finally:
-            source.close()
-        copy = _read_only(out / database.name)
-        try:
-            if (copy.execute("PRAGMA integrity_check").fetchone()[0] != "ok"
-                    or copy.execute("PRAGMA user_version").fetchone()[0] != version
-                    or _counts(copy) != counts):
-                raise BackupFailed("check")
-        finally:
-            copy.close()
+        sound = _write_checked_copy(parts, database.name, work)
+        if sound is None:
+            return None
+        if not sound:
+            same = _same_as_is_copy(parts)
+            if same:
+                return same
+            # Start over from the originals: the working files have been opened.
+            shutil.rmtree(work)
+            out.mkdir(parents=True)
+            for part in parts:
+                _copy(part, out / part.name)
+            (out / AS_IS).write_text("damaged data, copied byte for byte\n", encoding="utf-8")
+            (config.DATA_DIR / DAMAGE_SEEN).write_text("1\n", encoding="utf-8")
         for name in SMALL_FILES:
             if (config.DATA_DIR / name).exists():
                 shutil.copyfile(config.DATA_DIR / name, out / name)
@@ -129,9 +174,7 @@ def keep():
             folder = backups / f"{stamp}-{again}"
         out.rename(folder)
         return folder
-    except sqlite3.Error as error:
-        raise BackupFailed("check", detail=describe(error)) from error
-    except OSError as error:
+    except (OSError, sqlite3.Error) as error:
         raise BackupFailed("copy", detail=describe(error)) from error
     finally:
         shutil.rmtree(work, ignore_errors=True)
@@ -173,6 +216,13 @@ def report(logger):
 
 # ---------- afterwards ----------
 
+def data_is_damaged():
+    return (config.DATA_DIR / DAMAGE_SEEN).exists()
+
+
+def has_as_is_copy():
+    return any((folder / AS_IS).exists() for folder in kept())
+
 def kept():
     return sorted(p for p in (config.DATA_DIR / "backups").glob(PREFIX + "*") if p.is_dir())
 
@@ -201,6 +251,8 @@ def remove():
 def holds(items):
     """Whether a kept copy still has any of these (kind, id) pairs."""
     for folder in kept():
+        if items and (folder / AS_IS).exists():
+            return True  # damaged data cannot be looked through reliably
         try:
             db = _read_only(folder / "database.sqlite")
             try:

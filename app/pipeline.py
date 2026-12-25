@@ -233,11 +233,30 @@ class Pipeline:
         with self._retry_lock:
             if (self.boot_error or {}).get("code") != "backup_failed":
                 return
-            if not self._keep_earlier_data():
+            try:
+                copied = self._keep_earlier_data()
+            except Exception as e:  # copied, and then the data could not be opened
+                self._start_up_failed(e)
+                return
+            if not copied:
                 self.boot_error.update(reason=upgrade_backup.failure.reason, need=upgrade_backup.failure.need)
                 return
             self.boot_error = None
             self.boot()
+
+    def _start_up_failed(self, e):
+        log.exception("boot failed")
+        self.boot_error = {"code": db.classify_error(e), "detail": str(e)[:300]}
+        if isinstance(e, upgrade_backup.BackupFailed):
+            self.boot_error.update(reason=e.reason, need=e.need)
+        elif upgrade_backup.data_is_damaged():
+            self.boot_error["damaged"] = True
+        self.asr_loading = False
+        try:
+            self._pub_state()
+            bus.publish({"type": "fatal", **self.boot_error}, store=False)
+        except Exception:
+            pass
 
     def _boot_guarded(self):
         try:
@@ -245,16 +264,7 @@ class Pipeline:
                 raise upgrade_backup.failure
             self._boot()
         except Exception as e:
-            log.exception("boot failed")
-            self.boot_error = {"code": db.classify_error(e), "detail": str(e)[:300]}
-            if isinstance(e, upgrade_backup.BackupFailed):
-                self.boot_error.update(reason=e.reason, need=e.need)
-            self.asr_loading = False
-            try:
-                self._pub_state()
-                bus.publish({"type": "fatal", **self.boot_error}, store=False)
-            except Exception:
-                pass
+            self._start_up_failed(e)
 
     def _clean_up_once(self):
         if not erase.needs_clean_up():
@@ -280,8 +290,8 @@ class Pipeline:
         db.finish_scrub()
         self._pub_state()
 
-    def _boot(self):
-        orphans = []
+    def _close_left_open(self, orphans):
+        """Meetings still marked live: Deban went away in the middle of them."""
         for m in db.query("SELECT id, started_at FROM meetings WHERE status='live'"):
             last = db.query_one(
                 "SELECT MAX(ts) t FROM utterances WHERE meeting_id=?", (m["id"],))
@@ -299,7 +309,11 @@ class Pipeline:
             db.execute("UPDATE meetings SET status='done', ended_at=? WHERE id=?", (ended, m["id"]))
             orphans.append(m["id"])
             log.info("recovered orphan meeting %s (%d utterances)", m["id"], n)
-        self.speakers.purge_unnamed()
+
+    def _boot(self):
+        orphans = []
+        db.carry_on_if_damaged(lambda: self._close_left_open(orphans))
+        db.carry_on_if_damaged(self.speakers.purge_unnamed)
         try:
             from . import memory as _mem0
             _mem0.backfill_people()
