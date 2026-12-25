@@ -2,6 +2,17 @@
 
 ## 1.0.3
 
+- **Please check your glossary and your expertise list after upgrading (Settings → Profile). Version 1.0.2 and earlier could empty them.** Both were saved in the computer's system encoding. Where that is not UTF-8, as on a Japanese, Chinese or English Windows, saving a character the encoding cannot hold left the whole file empty, including everything saved before. For example:
+  - Japanese system (code page 932): Simplified Chinese such as 数据库, é or ü, or a dash – —
+  - Simplified Chinese system (code page 936): the Japanese middle dot ・, as in シングル・サインオン, or •
+  - Traditional Chinese system (code page 950): Simplified Chinese, é or ・
+  - English or Western European system (code page 1252): any Japanese or Chinese text
+
+  For the glossary this happened on Save; an error appeared together with “Saved”. For the expertise list it happened on Save, and could also happen by itself: with an AI connection set up, Deban asked the AI for related terms in Japanese, Chinese and English and wrote the reply into the same file, so a reply with such a character emptied it without any message. The Mac app, opened normally, uses UTF-8 and was not affected.
+
+  Deban cannot bring an emptied file back. If you exported a backup archive (.deban) before it happened, the old text is inside: the archive is a zip file with `settings/glossary.txt` and `settings/profile.yaml`. Importing it does not overwrite the emptied files, so open them and copy the text into Settings. Version 1.0.3 saves both as UTF-8 and still reads files saved earlier. A file that cannot be read is kept as it is, and Settings says so.
+
+  One thing is as before: a glossary or expertise list written by 1.0.2 or earlier and then moved to a Windows with another system language (for example from Simplified Chinese to Japanese) may be read as the wrong characters without any warning, so look at it before you save.
 - Saving recordings is off by default for new installations. Existing installations keep their current behavior.
 - Before a meeting starts, Deban asks you to confirm that everyone taking part knows and agrees. You can turn the reminder off and on again in Settings.
 - Speaker recognition (voiceprints) now needs your agreement first, including on existing installations. Without it no voiceprints are extracted, saved or compared; saved ones are kept. You can delete the voiceprint of your own voice.
@@ -20,7 +31,8 @@
 - Nothing is sent to an AI provider before you have read the notice, including the check at start-up and “Test connection”.
 - The speaker recognition model is downloaded only after you agree to speaker recognition.
 - The AI notice also names the file names or titles of selected documents and what is taken from earlier meetings.
-- When the interface language differs from the meeting language, alerts say in your language what is being asked, suggested replies show their meaning (with checked furigana for Japanese), and meeting summaries include your language. These are model-written; check them before relying on them.
+- When the interface language differs from the meeting language, alerts say in your language what is being asked, suggested replies show their meaning, and meeting summaries include your language. These are model-written; check them before relying on them.
+- Those explanations are shown only when they are in your language. When the AI model leaves one out or answers in the meeting language, Deban asks it once more for a translation, which is one more request to your AI provider with that text, and leaves the line out if that does not work either. A meeting is saved with its summary first; missing translations are added a little later.
 - The notice shown before text is sent to an AI provider also names decisions, to-dos and the questions you ask.
 - Deban now tells the AI not to make up dates, numbers or promises in suggested replies, and to suggest a short holding reply when your answer is not known. This changes what is sent to the AI provider in every language.
 - The status shown during a meeting now reads “In meeting” (会议中, 会議中) instead of wording that suggested people were being monitored.

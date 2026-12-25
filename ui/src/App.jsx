@@ -173,6 +173,9 @@ export default function App() {
           if ('roster_locked' in ev) setRosterLocked(!!ev.roster_locked)
           if (ev.mode === 'recording') setView((v) => (v === 'history' ? 'live' : v))
           break
+        case 'meeting_updated':  // translations of a saved summary arrived
+          setHistTick((t) => t + 1)
+          break
         case 'meeting_done':
           if (ev.warning) {
             // A warning that stays, instead of saying it was saved.

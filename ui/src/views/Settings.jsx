@@ -35,6 +35,7 @@ export default function Settings({ mode, llmOn }) {
   const [cfg, setCfg] = useState(null)
   const [prof, setProf] = useState(null)
   const [terms, setTerms] = useState('')
+  const [badGlossary, setBadGlossary] = useState(null)  // path of a file that cannot be read
   const [savedCfg, flashCfg] = useSaved()
   const [savedProf, flashProf] = useSaved()
   const [savedGl, flashGl] = useSaved()
@@ -46,7 +47,7 @@ export default function Settings({ mode, llmOn }) {
     api('/settings').then(setCfg)
     api('/consent').then(setConsent)
     api('/profile').then(setProf)
-    api('/glossary').then((g) => setTerms((g || []).join('\n')))
+    api('/glossary').then((g) => g?.unreadable ? setBadGlossary(g.unreadable) : setTerms((g || []).join('\n')))
     api('/status', { quiet: true }).then((status) => setVersion(status?.version || null))
   }, [])
 
@@ -65,10 +66,10 @@ export default function Settings({ mode, llmOn }) {
     if (next) setConsent(next)
   }
   const saveProf = async () => {
-    await put('/profile', prof); flashProf()
+    if (await put('/profile', prof)) flashProf()
   }
   const saveGlossary = async () => {
-    await put('/glossary', terms.split('\n').map((s) => s.trim()).filter(Boolean)); flashGl()
+    if (await put('/glossary', terms.split('\n').map((s) => s.trim()).filter(Boolean))) flashGl()
   }
   const [nameInput, setNameInput] = useState('')
   const addName = () => {
@@ -190,6 +191,7 @@ export default function Settings({ mode, llmOn }) {
       <>
       <div className="card set-card">
       <h3>{T('profile')}{(savedProf || savedCfg) && <span className="saved-tip">{T('settingsSaved')}</span>}</h3>
+      {prof.unreadable && <div className="hint warn" role="alert" data-unreadable="profile">{T('unreadableFile', prof.unreadable)}</div>}
       <Lock live={live}>
       <div className="form-row">
         <label>{T('selfName')}</label>
@@ -229,15 +231,16 @@ export default function Settings({ mode, llmOn }) {
                  onBlur={addExp} />
         </div>
       </div>
-      <button className="primary" onClick={saveProf}>{T('save')}</button>
+      <button className="primary" onClick={saveProf} disabled={!!prof.unreadable}>{T('save')}</button>
       </Lock>
       </div>
       <div className="card set-card">
       <h3>{T('glossary')}{savedGl && <span className="saved-tip">{T('settingsSaved')}</span>}</h3>
       <div className="hint">{T('glossaryHint')}</div>
+      {badGlossary && <div className="hint warn" role="alert" data-unreadable="glossary">{T('unreadableFile', badGlossary)}</div>}
       <Lock live={live}>
-      <textarea rows={6} value={terms} onChange={(e) => setTerms(e.target.value)} />
-      <div style={{ marginTop: 10 }}><button className="primary" onClick={saveGlossary}>{T('save')}</button></div>
+      <textarea rows={6} value={terms} disabled={!!badGlossary} onChange={(e) => setTerms(e.target.value)} />
+      <div style={{ marginTop: 10 }}><button className="primary" onClick={saveGlossary} disabled={!!badGlossary}>{T('save')}</button></div>
       </Lock>
       </div>
       </>
