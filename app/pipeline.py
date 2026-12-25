@@ -16,7 +16,7 @@ from .context import glossary
 from .engine.rules import RuleEngine
 from .engine.reasoning import ReasoningEngine, alerts_wanted, out_name, tr_name
 from .events import bus
-from .llm import LLM
+from .llm import LLM, LLMUnavailable
 from .logging_setup import describe
 from .recorder import Recorder
 from .speakers import SpeakerStore, SELF, SPK_MIN_DUR
@@ -192,6 +192,7 @@ class Pipeline:
         self.transcribe_q = queue.Queue()
         self.translate_q = queue.Queue()
         self.engine_q = queue.Queue()
+        self.alert_missed_told = None  # the meeting already told that an alert may be missing
         self.capture_seen = None
         self.native_capture_stop = None
         self._model_lock = threading.Lock()
@@ -416,7 +417,8 @@ class Pipeline:
                 "state": self.state, "meeting_id": self.meeting_id,
                 "ai_notice_pending": self.llm.notice_pending,
                 "ready": self.can_record, "asr_loading": self.asr_loading, "asr_error": self.asr_error,
-                "boot_error": self.boot_error, "llm_on": self.llm.available, "tidying": self.tidying,
+                "boot_error": self.boot_error, "llm_on": self.llm.available, "llm_error": self.llm.check_error,
+                "tidying": self.tidying,
                 "undeleted": erased_files.count(),
                 "started_at": self.meeting_started,
                 "title": self.live_title(),
@@ -891,7 +893,7 @@ class Pipeline:
         bus.publish({"type": "state", "mode": self.state, "ready": self.can_record, "asr_loading": self.asr_loading, "asr_error": self.asr_error,
                      "boot_error": self.boot_error, "tidying": self.tidying,
                      "undeleted": erased_files.count(),
-                     "meeting_id": self.meeting_id, "llm_on": self.llm.available,
+                     "meeting_id": self.meeting_id, "llm_on": self.llm.available, "llm_error": self.llm.check_error,
                      "ai_notice_pending": self.llm.notice_pending,
                      "translate": self.cur_translate, "mic": self.cur_mic,
                      "auto_end": self.cur_auto_end, "roster_locked": self.roster_locked,
@@ -1470,6 +1472,7 @@ class Pipeline:
             self.llm.set_meeting_ctx(mid)
             if not pre and time.time() - t_q > self.ENGINE_STALE_SEC:
                 log.info("stale candidate dropped (lane=%s, queued %.0fs)", why, time.time() - t_q)
+                self._tell_alert_missed(mid)
                 continue
             try:
                 tail = [f"#{e['uid']} {self.disp(e['spk'])}: {e['text']}"
@@ -1488,8 +1491,18 @@ class Pipeline:
                     bus.publish({"type": "intervention_cancel", "uid": uid, "reason": "none"}, store=False)
             except Exception as e:
                 log.error("engine failed (lane=%s): %s", why, describe(e))
-                if pre:
+                if pre:  # its card says so itself
                     bus.publish({"type": "intervention_cancel", "uid": uid, "reason": "error"}, store=False)
+                elif isinstance(e, LLMUnavailable):
+                    self._tell_alert_missed(mid)
+
+    def _tell_alert_missed(self, mid):
+        """Once per meeting: an alert may be missing because the model did not answer."""
+        with self.lock:
+            if mid != self.meeting_id or self.alert_missed_told == mid:
+                return
+            self.alert_missed_told = mid
+        bus.publish({"type": "alert_missed"})
 
     def _expand_stances(self, mid, iv_id, uid):
         try:
