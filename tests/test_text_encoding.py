@@ -122,6 +122,31 @@ print(json.dumps([glossary.load(), glossary.unreadable() == str(G)]))
 """)
         self.assertEqual(out, [[], True])
 
+    def test_a_failed_write_leaves_no_copy_behind(self):
+        """The temporary file holds the user's names and terms."""
+        out = self.run_app("""
+import os
+glossary.save(["旧的术语"])
+profile.save({"name": "原来的名字"})
+def fail(*a):
+    raise OSError("disk full")
+def stop(*a):
+    raise KeyboardInterrupt
+left = []
+for step, broken in (("fsync", fail), ("replace", fail), ("fsync", stop)):
+    real = getattr(os, step)
+    setattr(os, step, broken)
+    for write in (lambda: glossary.save(["新的术语"]), lambda: profile.save({"name": "新的名字"})):
+        try:
+            write()
+            left.append("no error")
+        except (OSError, KeyboardInterrupt):
+            left += leftovers()
+    setattr(os, step, real)
+print(json.dumps([left, glossary.load(), profile.load()["name"]]))
+""")
+        self.assertEqual(out, [[], ["旧的术语"], "原来的名字"])
+
     def test_a_write_cut_short_leaves_the_old_file(self):
         out = self.run_app("""
 import os

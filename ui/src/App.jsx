@@ -139,6 +139,8 @@ export default function App() {
   const [conn, setConn] = useState('connecting')
   const [mode, setMode] = useState('idle')
   const [llmOn, setLlmOn] = useState(false)
+  const [llmError, setLlmError] = useState('')
+  const [alertMissed, setAlertMissed] = useState('')
   const [ready, setReady] = useState(false)
   const [modelProg, setModelProg] = useState(null)
   useEffect(() => {
@@ -213,6 +215,7 @@ export default function App() {
           if ('started_at' in ev) setStartedAt(ev.started_at || null)
           if ('title' in ev) setLiveTitle(ev.title || '')
           if ('llm_on' in ev) setLlmOn(ev.llm_on !== false)
+          if ('llm_error' in ev) setLlmError(ev.llm_error || '')
           if ('ai_notice_pending' in ev) setAiPending(!!ev.ai_notice_pending)
           if ('tidying' in ev) setTidying(!!ev.tidying)
           if ('upgrading_since' in ev) {
@@ -255,7 +258,10 @@ export default function App() {
           if (ev.text === 'audio_lost') flash(window.__DEBAN_DESKTOP__ === true ? 'desktopAudioLost' : 'captureLost')
           break
         case 'reset':
-          setUtts([]); setIvs([]); setCurrentIv(null); setSuggests({})
+          setUtts([]); setIvs([]); setCurrentIv(null); setSuggests({}); setAlertMissed('')
+          break
+        case 'alert_missed':
+          setAlertMissed(ev.reason || 'error')
           break
         case 'spk_suggest':
           setSuggests((m) => ({ ...m, [ev.spk]: { member: ev.member, name: ev.name } }))
@@ -530,7 +536,7 @@ export default function App() {
           </div>}
           {view === 'live' && (
             <Live aiPending={aiPending} mode={mode} startedAt={startedAt} meetingId={meetingId} ctl={ctl} utts={utts}
-                  rosterTick={rosterTick} micOn={micOn} autoEnd={autoEnd} rosterLocked={rosterLocked} suggests={suggests} llmOn={llmOn}
+                  rosterTick={rosterTick} micOn={micOn} autoEnd={autoEnd} rosterLocked={rosterLocked} suggests={suggests} llmOn={llmOn} llmError={llmError} alertMissed={alertMissed}
                   topics={topics} ivs={ivs} onRenamed={onRenamed}
                   goHistory={(id) => { setHistOpenId(typeof id === 'number' ? id : null); setView('history') }}
                   showIv={(iv) => setCurrentIv(iv)} />
