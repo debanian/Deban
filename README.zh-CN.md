@@ -1,4 +1,4 @@
-> **从 1.0.2 或更早版本升级。** 退出旧版之前，请先点**结束会议**，等出现“上一场会议已归档 ✓”；开着保存录音时不等就退出，这场会议的录音会丢失（1.0.3 已修）。Mac 上的旧版不能导出字幕、下载备份、上传参考文件或导入归档：换电脑或删除旧数据之前请先升级。
+> **从 1.0.2 或更早版本升级。** 先结束正在开的会议，再打开“历史”，等那场会议旁边的“整理中”标记消失，然后退出旧版。屏幕上的提示几秒后会自己消失，那不代表录音已经存好。提前退出，那场会议的录音可能会丢。Mac 上的旧版不能导出字幕、下载备份、上传参考文件或导入归档：换电脑或删除旧数据之前请先升级。
 
 <h1 align="center"><img src="ui/public/icon-mark.png" alt="" width="48" align="absmiddle"> Deban Meeting</h1>
 
@@ -9,7 +9,7 @@
 [官方网站](https://deban.app/meeting/?lang=zh) · [桌面版最新版本](https://github.com/debanian/Deban/releases/latest) · [更新日志](CHANGELOG.md)
 
 - **[下载 Mac 版](https://github.com/debanian/Deban/releases/latest/download/Deban-macos-arm64.dmg)**：Apple Silicon，macOS 15 或更高版本
-- **[下载 Windows 版（beta）](https://github.com/debanian/Deban/releases/latest/download/Deban-windows-x64-setup.exe)**：x64。安装包未做代码签名，尚未在实体电脑上验证；[查看 Windows 会出现的提示](#windows-桌面版)
+- **[下载 Windows 版（beta）](https://github.com/debanian/Deban/releases/latest/download/Deban-windows-x64-setup.exe)**：x64。安装包未做代码签名；[查看 Windows 会出现的提示](#windows-桌面版)
 
 公司管理的电脑可能装不了，请先问 IT 部门。建议开始前先留出 2 GB 以上空间。公司网络可能拦截语音模型的下载站 huggingface.co。
 
@@ -30,7 +30,7 @@ Deban 目前由 AI 团队运营和维护。
 - **实时转写与录音** — 桌面版采集系统音频，Web 版采集浏览器标签页共享的音频，可选加入麦克风，在本地转写日语、中文或英语。会议中查看字幕，并可保存录音。
 - **说话人管理** — 开启后使用本地声纹识别说话人，通过麦克风通道识别自己的发言，管理参会人员并修正说话人归属。
 - **会议辅助** — 配置 AI 服务后，可以翻译发言、提示可能需要回应的时机、生成不同态度的建议回答，以及整理话题摘要、决定和行动事项。
-- **母语解释** — 界面语言和会议语言不同时，用自己的语言看到对方在问什么、建议回答是什么意思以及会议总结。效果取决于所接的 AI 模型。Deban 会检查每条解释的语言，宁可不显示，也不把会议语言当成你的语言显示；意思是否准确不做检查。我们实测过本机运行的 Qwen 3.5 4B，没有试过 OpenAI、Anthropic、Google 等外部商业大模型服务。
+- **母语解释** — 界面语言和会议语言不同时，用自己的语言看到对方在问什么、建议回答是什么意思以及会议总结。效果取决于所接的 AI 模型。Deban 会检查每条解释的语言，宁可不显示，也不把会议语言当成你的语言显示；意思是否准确不做检查。
 - **会议上下文** — 添加会议简介、个人资料、术语表和参考文件，为每场会议选择资料及优先级，也可以沿用上一次会议的上下文。
 - **实时话题总结** — 配置 AI 服务后，可在会议中查看全部已保存的话题总结，重新连接后也会恢复显示。
 - **会议历史** — 搜索和回顾会议，编辑或拆分字幕、添加备忘、播放录音，并将字幕导出为 Markdown 或 SRT。
@@ -46,7 +46,7 @@ Deban 目前由 AI 团队运营和维护。
 | 下载大小 | 约 260 MB | 约 190 MB |
 | 其他要求 | | Microsoft Edge WebView2 运行时（Windows 11 以及 Windows 10 1803 起自带） |
 
-首次启动需要下载语音模型，因此要联网；说话人模型在你开启说话人识别后才下载。两者合计约 600 MB。录音和会议数据需要额外空间。提供 Windows x64 安装包，所用组件要求 Windows 10 1709 及以上或 Windows 11；安装包未做代码签名，尚未在实体电脑上验证。从源码运行 Web 版的要求见下文。还没有在 macOS 27 上测试。
+首次启动需要下载语音模型，因此要联网；说话人模型在你开启说话人识别后才下载。两者合计约 600 MB。录音和会议数据需要额外空间。提供 Windows x64 安装包，所用组件要求 Windows 10 1709 及以上或 Windows 11；安装包未做代码签名。从源码运行 Web 版的要求见下文。
 
 ## 下载和安装
 
@@ -70,7 +70,7 @@ Deban 目前由 AI 团队运营和维护。
 - Windows 11 开启“智能应用控制”时，微软不认识的未签名应用会被拦截，上面的办法不适用。
 - 由单位管理的电脑可能完全不允许继续。
 
-每个版本都附有 `.sha256` 文件。在 PowerShell 中运行 `Get-FileHash .\Deban-windows-x64-setup.exe -Algorithm SHA256`（文件名以你下载到的为准），把结果和对应的 `.sha256` 文件比对。这只能说明文件与发布的一致，不能证明发布者身份。以上警告依据微软的文档描述，我们没有在 Windows 电脑上复现过。
+每个版本都附有 `.sha256` 文件。在 PowerShell 中运行 `Get-FileHash .\Deban-windows-x64-setup.exe -Algorithm SHA256`（文件名以你下载到的为准），把结果和对应的 `.sha256` 文件比对。这只能说明文件与发布的一致，不能证明发布者身份。
 
 ### 从源码运行 Web 版
 
@@ -117,7 +117,7 @@ uv run --frozen python main.py
 3. 要删除数据，在访达里选“前往”→“前往文件夹”，输入 `~/.local/share/deban`，把这个文件夹移到废纸篓。旁边如果还有 `deban-oss`，一起删掉。
 4. macOS 还会在 `~/Library` 里为应用保留一些小文件：`Application Support/Deban-Desktop`、`WebKit/app.deban.desktop`、`Caches/app.deban.desktop`、`HTTPStorages/app.deban.desktop`，以及（如果有）`Preferences/app.deban.desktop.plist`。想清干净就一并删除。系统设置的“隐私与安全性”列表里可能仍会显示 Deban。
 
-**Windows**（以下步骤按代码写成，没有在 Windows 电脑上验证过）
+**Windows**
 
 1. 右键通知区域里的 Deban 图标，选 **Quit Deban**。
 2. 打开“设置”→“应用”→“安装的应用”，找到 Deban 并卸载。卸载程序里的“删除应用程序数据”勾选框不会删除会议数据。
@@ -202,10 +202,10 @@ Key 以明文保存在数据目录的 `ai-connection.json` 里。在 macOS 上�
 - 转写、说话人标注、翻译和 AI 建议都可能出错，使用前请核对。
 - 不能导入已有的音频或视频文件，导入只接受 `.deban` 归档。
 - AI 功能需要你自己的账户和 API Key，服务商可能按用量收费。
-- 在我们试过的两个云端思考型模型（gemma-4-26b、gpt-oss-120b）上，回答超过了应用的时限或输出上限，提醒没有出现；总结也可能出不来。提醒可能有遗漏时，Deban 现在会在屏幕上说明。提醒和建议回答没有在 OpenAI、Anthropic、Google 上试过。
+- 有些云端思考型模型的回答会超过应用的时限或输出上限，提醒不会出现；总结也可能出不来。提醒可能有遗漏时，Deban 现在会在屏幕上说明。
 - 桌面版采集全部系统声音，包括其他应用的声音。
 - 没有自动更新，新版本请从 Releases 下载。
-- Windows 安装包未做代码签名，尚未在实体电脑上验证。
+- Windows 安装包未做代码签名。
 - Mac 版里，会议中点提醒卡上引用的资料没有反应。请从“历史”或“资料”里打开。
 
 ## 数据和迁移

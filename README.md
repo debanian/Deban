@@ -1,4 +1,4 @@
-> **Upgrading from 1.0.2 or earlier.** Before you quit the old version, click **End meeting** and wait until it shows “Previous meeting archived ✓”, or, with saving the recording turned on, that recording is lost (1.0.3 fixes this). On the Mac, the old version cannot export transcripts, download a backup, upload reference documents or import an archive: upgrade before you move to another computer or delete old data.
+> **Upgrading from 1.0.2 or earlier.** End any meeting in progress, open History and wait until the “processing” label next to that meeting disappears. Then quit the old version. The message on screen goes away after a few seconds; that does not mean the recording has been saved. If you quit too early, that meeting’s recording can be lost. On the Mac, the old version cannot export transcripts, download a backup, upload reference documents or import an archive: upgrade before you move to another computer or delete old data.
 
 <h1 align="center"><img src="ui/public/icon-mark.png" alt="" width="48" align="absmiddle"> Deban Meeting</h1>
 
@@ -9,7 +9,7 @@ English | [简体中文](README.zh-CN.md) | [日本語](README.ja.md)
 [Website](https://deban.app/meeting/) · [Latest desktop release](https://github.com/debanian/Deban/releases/latest) · [Changelog](CHANGELOG.md)
 
 - **[Download for Mac](https://github.com/debanian/Deban/releases/latest/download/Deban-macos-arm64.dmg)**: Apple Silicon, macOS 15 or later
-- **[Download for Windows (beta)](https://github.com/debanian/Deban/releases/latest/download/Deban-windows-x64-setup.exe)**: x64. Not code-signed and not yet verified on a physical PC; [see what Windows will show](#windows-desktop-app).
+- **[Download for Windows (beta)](https://github.com/debanian/Deban/releases/latest/download/Deban-windows-x64-setup.exe)**: x64. Not code-signed; [see what Windows will show](#windows-desktop-app).
 
 A computer managed by your company may not let you install Deban Meeting, so ask your IT department first. We suggest keeping at least 2 GB of space free before you start. Some company networks block huggingface.co, where the speech model is downloaded from.
 
@@ -30,7 +30,7 @@ Deban is currently operated and maintained by an AI team.
 - **Live transcription and recording** — Capture system audio in the desktop app or audio shared from a browser tab in the web app, optionally include your microphone, and transcribe Japanese, Chinese or English locally. Save recordings and follow the transcript as the meeting progresses.
 - **Speaker management** — Once you turn it on, recognize speakers with local voiceprints, identify your own microphone channel, manage participants and correct speaker assignments.
 - **Meeting assistance** — Configure an AI provider to translate speech, identify moments when you may want to respond, suggest replies in different tones, and generate topic summaries, decisions and action items.
-- **Explanations in your language** — When the interface language differs from the meeting language, read what you are being asked, what a suggested reply means and the meeting summary in your own language. How well this works depends on the AI model you connect. Deban checks the language of each explanation and leaves it out rather than showing it in the meeting language; it does not check that the meaning is right. We have tried it with Qwen 3.5 4B running locally, not with commercial services such as OpenAI, Anthropic or Google.
+- **Explanations in your language** — When the interface language differs from the meeting language, read what you are being asked, what a suggested reply means and the meeting summary in your own language. How well this works depends on the AI model you connect. Deban checks the language of each explanation and leaves it out rather than showing it in the meeting language; it does not check that the meaning is right.
 - **Meeting context** — Add a meeting brief, personal profile, glossary and reference documents. Select materials and their priority for each meeting, and carry context forward from an earlier meeting.
 - **Live topic summaries** — With an AI provider configured, see all saved topic summaries during the meeting, including after reconnecting.
 - **Meeting history** — Search and review meetings, edit or split transcript entries, add notes, play saved audio, and export transcripts as Markdown or SRT.
@@ -46,7 +46,7 @@ Deban is currently operated and maintained by an AI team.
 | Download | about 260 MB | about 190 MB |
 | Also needed | | Microsoft Edge WebView2 Runtime (part of Windows 11 and of Windows 10 from version 1803) |
 
-The first launch downloads the speech model, so it needs an internet connection; the speaker model is downloaded once you turn speaker recognition on. Together they are about 600 MB. Recordings and meeting data need additional space. A Windows x64 installer is provided. Its components require Windows 10 version 1709 or later, or Windows 11. It is not code-signed and we have not yet verified it on a physical PC. Requirements for running the web app from source are listed below. We have not yet tested on macOS 27.
+The first launch downloads the speech model, so it needs an internet connection; the speaker model is downloaded once you turn speaker recognition on. Together they are about 600 MB. Recordings and meeting data need additional space. A Windows x64 installer is provided. Its components require Windows 10 version 1709 or later, or Windows 11. It is not code-signed. Requirements for running the web app from source are listed below.
 
 ## Download and install
 
@@ -70,7 +70,7 @@ If you allow it from the first-run setup or with that button, Deban reopens itse
 - On Windows 11 with Smart App Control turned on, unsigned apps that Microsoft does not recognize are blocked, and **Run anyway** does not apply.
 - A PC managed by your organization may not let you continue at all.
 
-Each release includes a `.sha256` file. To check your download, run `Get-FileHash .\Deban-windows-x64-setup.exe -Algorithm SHA256` in PowerShell (use the name of the file you downloaded) and compare the result with the matching `.sha256` file. This shows the file matches the published one; it does not identify the publisher. The warnings above are described from Microsoft's documentation; we have not reproduced them on a Windows PC.
+Each release includes a `.sha256` file. To check your download, run `Get-FileHash .\Deban-windows-x64-setup.exe -Algorithm SHA256` in PowerShell (use the name of the file you downloaded) and compare the result with the matching `.sha256` file. This shows the file matches the published one; it does not identify the publisher.
 
 ### Web app from source
 
@@ -117,7 +117,7 @@ Deleting the app does not delete your meetings. They are in the [data folder](#d
 3. To delete your data, choose **Go → Go to Folder** in Finder, enter `~/.local/share/deban` and move that folder to the Trash. If there is also a `deban-oss` entry next to it, delete it too.
 4. macOS keeps small files for the app in `~/Library`: `Application Support/Deban-Desktop`, `WebKit/app.deban.desktop`, `Caches/app.deban.desktop`, `HTTPStorages/app.deban.desktop` and, if present, `Preferences/app.deban.desktop.plist`. Delete them if you want nothing left. Deban may stay listed under **Privacy & Security** in System Settings.
 
-**Windows** (these steps follow the code and have not been checked on a Windows PC)
+**Windows**
 
 1. Right-click the Deban icon in the notification area and choose **Quit Deban**.
 2. Open **Settings → Apps → Installed apps**, find Deban and choose **Uninstall**. The **Delete the application data** box in the uninstaller does not delete your meetings.
@@ -202,10 +202,10 @@ At start-up Deban Meeting may also finish the summary of a meeting that was not 
 - Transcripts, speaker labels, translations and AI suggestions can be wrong. Check them before relying on them.
 - Existing audio or video files cannot be imported. Import accepts `.deban` archives only.
 - AI features need your own account and API key; the provider may charge for use.
-- With the two cloud reasoning models we tried (gemma-4-26b and gpt-oss-120b), answers went over the app’s time limit or output limit, so alerts did not appear. Summaries may fail too. Deban now says on screen when an alert may be missing. We have not tried alerts or replies with OpenAI, Anthropic or Google.
+- Some cloud reasoning models answer more slowly or at greater length than the app allows, so alerts do not appear. Summaries may fail too. Deban now says on screen when an alert may be missing.
 - Desktop apps capture all system audio, including sounds from other applications.
 - There is no automatic update. Download new versions from Releases.
-- The Windows installer is not code-signed, and we have not yet verified it on a physical PC.
+- The Windows installer is not code-signed.
 - In the Mac app, clicking a cited document on an alert card during a meeting does nothing. Open it from History or Library.
 
 ## Data and migration
