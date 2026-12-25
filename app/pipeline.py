@@ -31,7 +31,7 @@ ECHO_TEXT_SIM = 0.6
 CONTRIB_THROTTLE_SEC = 10
 CONTRIB_QUIET_SEC = 45
 LANG_NAMES = {"ja": "Japanese", "zh": "Chinese", "en": "English"}
-from .vad import ChannelVAD
+from .vad import ChannelVAD, preload as preload_vad
 
 log = logging.getLogger("pipeline")
 
@@ -311,6 +311,7 @@ class Pipeline:
                     self._pub_state()
                     try:
                         self.asr.warmup()
+                        preload_vad()  # still "loading": no meeting can start yet
                     except Exception:
                         self.asr.engine = None
                         self.asr_error = "asr_unavailable"
