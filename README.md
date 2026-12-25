@@ -37,7 +37,7 @@ Deban is currently operated and maintained by an AI team.
 | --- | --- | --- |
 | Operating system | macOS 15 or later | Windows 10 version 1709 or later, or Windows 11 |
 | Processor | Apple Silicon | 64-bit x86 (x64). There is no ARM64 build. |
-| Download (version 1.0.2) | about 260 MB | about 190 MB |
+| Download | about 260 MB | about 190 MB |
 | Also needed | | Microsoft Edge WebView2 Runtime (part of Windows 11 and of Windows 10 from version 1803) |
 
 The first launch downloads the speech model, so it needs an internet connection; the speaker model is downloaded once you turn speaker recognition on. Together they are about 600 MB. Recordings and meeting data need additional space. A Windows x64 installer is provided. Its components require Windows 10 version 1709 or later, or Windows 11. It is not code-signed and we have not yet verified it on a physical PC. Requirements for running the web app from source are listed below. We have not yet tested on macOS 27.
