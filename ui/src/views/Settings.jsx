@@ -6,6 +6,7 @@ import InfoTip from '../components/InfoTip.jsx'
 import TrashCard from '../components/TrashCard.jsx'
 import AISettings from '../components/AISettings.jsx'
 import { voiceprintChoice } from '../consent.js'
+import { macBridge, openScreenRecordingSettings } from '../macShell.js'
 import { modal } from '../components/Modal.jsx'
 
 function useSaved() {
@@ -41,6 +42,7 @@ export default function Settings({ mode, llmOn }) {
   const [tab, setTab] = useState('general')
   const [version, setVersion] = useState(null)
   const [consent, setConsent] = useState(null)
+  const [permissionError, setPermissionError] = useState(false)
   useEffect(() => {
     api('/settings').then(setCfg)
     api('/consent').then(setConsent)
@@ -131,6 +133,11 @@ export default function Settings({ mode, llmOn }) {
           {T('setVoiceprint')}<InfoTip>{T('setVoiceprintHint')}</InfoTip>
         </div>
       </>}
+      {macBridge() && <div className="toggle-row" data-setting="screen-permission">
+        <span>{T('screenPermission')}</span><InfoTip>{T('screenPermissionHint')}</InfoTip>
+        <button onClick={() => { setPermissionError(false); openScreenRecordingSettings().catch(() => setPermissionError(true)) }}>{T('openSystemSettings')}</button>
+      </div>}
+      {permissionError && <div className="hint warn" role="alert">{T('desktopPermissionError')}</div>}
       </Lock>
       </div>
 
