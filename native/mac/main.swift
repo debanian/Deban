@@ -65,6 +65,7 @@ func availablePort() throws -> UInt16 {
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigationDelegate, WKScriptMessageHandlerWithReply {
     private var window: NSWindow!
     private var webview: WKWebView!
+    private let files = FilePanels()
     private var backend: Process?
     private var capture: NativeAudioCapture?
     private var fifo: URL?
@@ -93,6 +94,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
             config.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "debanPermissions")
             webview = WKWebView(frame: .zero, configuration: config)
             webview.navigationDelegate = self
+            webview.uiDelegate = files
             window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1200, height: 780),
                               styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
             window.title = "Deban"
@@ -216,13 +218,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         guard let url = navigationAction.request.url else { decisionHandler(.cancel); return }
         if url.scheme == "about" || (url.scheme == "http" && url.host == "127.0.0.1" && url.port == Int(port)) {
-            decisionHandler(.allow)
+            decisionHandler(FilePanels.policy(for: navigationAction))
         } else {
             if navigationAction.navigationType == .linkActivated, ["https", "http", "mailto"].contains(url.scheme ?? "") {
                 NSWorkspace.shared.open(url)
             }
             decisionHandler(.cancel)
         }
+    }
+
+    func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse,
+                 decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
+        decisionHandler(FilePanels.policy(for: navigationResponse))
+    }
+
+    func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
+        download.delegate = files
+    }
+
+    func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
+        download.delegate = files
     }
 
     private func permissionState() -> [String: Any] {
