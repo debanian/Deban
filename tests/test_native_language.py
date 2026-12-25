@@ -143,7 +143,8 @@ print(json.dumps({{target: [t for t, want in items.items() if native_text.writte
     def test_glossary_words_do_not_turn_japanese_into_chinese(self):
         out = self.run_app("""
 from app.context import glossary
-glossary.save(["には", "です", "は", "が", "します", "金曜日", "具体的", "オルカ基盤", "Orca", "サイロ"])
+# Not saved to the file: that is written in the system encoding on Windows.
+glossary.load = lambda: ["には", "です", "は", "が", "します", "金曜日", "具体的", "オルカ基盤", "Orca", "サイロ"]
 names = pipeline.reasoning._names()
 japanese = ["具体的には今日中です", "具体的には明日中です。", "基本的には問題です"]
 print(json.dumps({"passed": [t for t in japanese for target in ("zh", "zh-Hant")
