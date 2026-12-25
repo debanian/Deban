@@ -3,11 +3,12 @@
 //
 //   node tests/ui_e2e/windows_shell.mjs <path to Deban.exe>
 //
-// The window is inspected through WebView2's debugging port, which this script
-// turns on for its own run only. Model downloads are sent to a dead proxy.
+// The window is inspected through WebView2's debugging port. The app passes its
+// own browser arguments, so the port is turned on with WebView2's registry
+// override, for this run only. Model downloads are sent to a dead proxy.
 import { spawn, execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { existsSync, mkdtempSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import assert from 'node:assert/strict'
@@ -18,12 +19,18 @@ const exe = resolve(process.argv[2])
 assert.ok(existsSync(exe), `no app at ${exe}`)
 const data = join(mkdtempSync(join(tmpdir(), 'deban-shell-')), 'data')
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+// An installation that has finished the first-run setup, so the window shows the app.
+mkdirSync(data, { recursive: true })
+writeFileSync(join(data, 'config.json'), JSON.stringify({ desktop_onboarded: true }))
+
+const POLICY = 'HKCU\\Software\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments'
+const NAME = exe.split(/[\\/]/).pop()
+execFileSync('reg', ['add', POLICY, '/v', NAME, '/t', 'REG_SZ', '/d', '--remote-debugging-port=9222', '/f'])
 
 const app = spawn(exe, [], {
   env: {
     ...process.env, MC_DATA_DIR: data, HF_HUB_OFFLINE: '1',
     HTTPS_PROXY: 'http://127.0.0.1:9', HTTP_PROXY: 'http://127.0.0.1:9', NO_PROXY: '127.0.0.1,localhost',
-    WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-port=9222',
   },
   stdio: 'ignore',
 })
@@ -123,5 +130,6 @@ try {
   console.log('passed')
 } finally {
   try { execFileSync('taskkill', ['/PID', String(app.pid), '/T', '/F'], { stdio: 'ignore' }) } catch {}
+  try { execFileSync('reg', ['delete', POLICY, '/v', NAME, '/f'], { stdio: 'ignore' }) } catch {}
 }
 process.exit(0)
