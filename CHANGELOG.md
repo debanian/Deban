@@ -24,6 +24,7 @@
 - The status shown during a meeting now reads “In meeting” (会议中, 会議中) instead of wording that suggested people were being monitored.
 - When the AI model is too slow or returns nothing, this is now said: the meeting screen notes once that an alert may be missing, a name-call card says the reply could not be generated instead of that none is needed, a failed connection check gives its reason, and AI settings warn about models that think for a long time.
 - Reply points that the AI model sends as a list are shown as text. Before, they could appear as ['…', '…']. Alerts already saved are not changed.
+- Alerts, suggested replies and translations now ask Anthropic, DeepSeek, Gemini and Kimi models to think little or not at all, and there is a switch for the same on your own OpenAI-compatible server. Summaries are not affected. A provider that rejects this is asked again without it.
 - Settings shows the space used by database backups and can delete them. After you confirm once, only the two newest copies made before a database upgrade are kept.
 - Text and Markdown files saved as UTF-8, UTF-16 with a byte order mark, Shift_JIS or GB18030 are read the same way on macOS and Windows. A file whose encoding cannot be told is not added; save it as UTF-8. If a file added earlier shows garbled characters, delete it and add it again.
 - Western European, Traditional Chinese and Korean text files that are not UTF-8 are now asked to be saved as UTF-8 first. Very short files can still be read wrongly without a message.

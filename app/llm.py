@@ -35,17 +35,49 @@ class LLMUnavailable(Exception):
     pass
 
 
+# Requests someone is waiting for. Summaries and the like keep the model's full effort.
+_HURRIED = {"opportunity", "answer", "translation"}
+# Room for a model that can only be told to think less: the answer comes after the thinking.
+_ROOM_TO_THINK = 4000
+
+
+def thinking_controls(connection):
+    """What to add to a hurried request so that the model thinks less.
+
+    Returns (fields, whether it may still think). Only what the provider's own
+    documentation gives is sent; providers not listed here are left alone.
+    """
+    provider, model = connection.provider, connection.model.lower()
+    off = {"thinking": {"type": "disabled"}}
+    low = {"reasoning_effort": "low"}
+    if provider in ("anthropic", "deepseek"):
+        return off, False
+    if provider == "gemini":
+        return low, True  # cannot be turned off
+    if provider in ("kimi", "kimi_cn"):
+        if model.startswith("kimi-k3"):
+            return low, True  # cannot be turned off
+        if model.startswith("kimi-k2"):
+            return off, False
+    if provider == "compatible" and connection.less_thinking:
+        # Servers and models differ in which of the two they heed, so both are sent.
+        return {**low, "chat_template_kwargs": {"enable_thinking": False}}, True
+    return {}, False
+
+
 @dataclass(frozen=True)
 class Connection:
     provider: str
     model: str
     base_url: str
     api_key: str = field(repr=False)
+    less_thinking: bool = False  # asked for by the user; only used for their own endpoint
 
     def public(self):
+        asked = {"less_thinking": True} if self.less_thinking else {}
         return {"provider": self.provider, "model": self.model,
                 "base_url": self.base_url if self.provider == "compatible" else "",
-                "has_key": bool(self.api_key), "configured": True}
+                "has_key": bool(self.api_key), "configured": True, **asked}
 
 
 def _connection(data, current=None):
@@ -74,7 +106,8 @@ def _connection(data, current=None):
         key = current.api_key
     if not key and (provider != "compatible" or urlsplit(base_url).hostname not in {"127.0.0.1", "localhost", "::1"}):
         raise ValueError("missing_key")
-    return Connection(provider, model, base_url, key)
+    less = provider == "compatible" and data.get("less_thinking") is True
+    return Connection(provider, model, base_url, key, less)
 
 
 def _leading_object(text, key):
@@ -108,6 +141,7 @@ class LLM:
         self._valid = False
         self.check_error = ""  # why the last connection check failed: a fixed code, never text from the provider
         self._no_stream = None
+        self._refused_controls = None  # (connection, meeting) whose provider rejected the thinking controls
         try:
             self.connection = _connection(json.loads(self._path.read_text(encoding="utf-8")))
         except FileNotFoundError:
@@ -261,7 +295,7 @@ class LLM:
         finally:
             stop.set()
 
-    def _request(self, connection, system, user, max_tokens, timeout, json_mode, on_text=None):
+    def _request(self, connection, system, user, max_tokens, timeout, json_mode, on_text=None, extra=None):
         headers = {}
         messages = [{"role": "user", "content": user}]
         body = {"model": connection.model, "messages": messages}
@@ -283,6 +317,7 @@ class LLM:
             if json_mode and connection.provider != "compatible":
                 body["response_format"] = {"type": "json_object"}
             path = "/chat/completions"
+        body.update(extra or {})
         try:
             url = connection.base_url + path
             if on_text:
@@ -360,6 +395,42 @@ class LLM:
                 on_text(text)
         return text.strip(), tuple(int(n or 0) for n in tokens)
 
+    def _ask(self, connection, system, user, max_tokens, timeout, json_mode, on_text, role):
+        """One answer, with the thinking controls unless this provider refuses them."""
+        fields, may_think = thinking_controls(connection) if role in _HURRIED else ({}, False)
+        meeting = self._meeting()
+        if self._refused_controls == (connection, meeting):
+            fields, may_think = {}, False
+        limit = max(max_tokens, _ROOM_TO_THINK) if may_think else max_tokens
+        try:
+            return self._send(connection, system, user, limit, timeout, json_mode, on_text, fields)
+        except LLMUnavailable as error:
+            if not fields or str(error) not in ("http_400", "http_422"):
+                raise
+        # Asked again as before. Remembered only if that works: the fault was then in what was added.
+        answer = self._send(connection, system, user, max_tokens, timeout, json_mode, on_text, {})
+        self._refused_controls = (connection, meeting)
+        log.warning("AI provider refused the thinking controls; leaving them out for this meeting")
+        return answer
+
+    def _send(self, connection, system, user, max_tokens, timeout, json_mode, on_text, fields):
+        request = (connection, system, user, max_tokens, timeout, json_mode)
+        if on_text and self._no_stream != connection:
+            try:
+                return self._request(*request, on_text=on_text, extra=fields)
+            except LLMUnavailable as error:
+                if str(error) != "http_400":
+                    raise
+                # Ask plainly. Remember it only if the refusal was about streaming: a 400
+                # can also mean, say, that this one request was too long.
+                if getattr(error, "about_streaming", False):
+                    self._no_stream = connection
+        return self._request(*request, extra=fields)
+
+    def _meeting(self):
+        from .pipeline import pipeline
+        return getattr(self._tls, "mid", None) or pipeline.meeting_id
+
     def chat(self, system, user, max_tokens=1200, timeout=None, role="answer", json_mode=False, on_text=None):
         connection = self.connection
         if connection is not None and not consent.ai_allowed(connection.provider, connection.base_url):
@@ -368,20 +439,8 @@ class LLM:
             raise LLMUnavailable("missing_connection")
         start = time.monotonic()
         try:
-            request = (connection, localization.prompt(system), user, max_tokens, timeout or 30, json_mode)
-            if on_text and self._no_stream != connection:
-                try:
-                    text, tokens = self._request(*request, on_text=on_text)
-                except LLMUnavailable as error:
-                    if str(error) != "http_400":
-                        raise
-                    # Ask plainly. Remember it only if the refusal was about streaming: a 400
-                    # can also mean, say, that this one request was too long.
-                    if getattr(error, "about_streaming", False):
-                        self._no_stream = connection
-                    text, tokens = self._request(*request)
-            else:
-                text, tokens = self._request(*request)
+            text, tokens = self._ask(connection, localization.prompt(system), user, max_tokens, timeout or 30,
+                                     json_mode, on_text, role)
         except LLMUnavailable as error:
             if str(error) in {"http_401", "http_403", "http_404"}:
                 with self._lock:

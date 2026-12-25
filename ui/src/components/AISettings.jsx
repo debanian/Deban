@@ -43,7 +43,8 @@ export default function AISettings({ live }) {
   const act = async (action) => {
     setBusy(true)
     try {
-      const request = { provider: draft.provider, model: draft.model, base_url: draft.base_url, api_key: draft.api_key }
+      const request = { provider: draft.provider, model: draft.model, base_url: draft.base_url, api_key: draft.api_key,
+        less_thinking: draft.provider === 'compatible' && !!draft.less_thinking }
       if (action === 'save' || action === 'test') { // both send a request
         const where = new URLSearchParams({ provider: draft.provider, base_url: draft.base_url })
         const service = await api(`/consent/ai?${where}`)
@@ -98,6 +99,10 @@ export default function AISettings({ live }) {
                  placeholder={sameEndpoint && stored?.has_key ? T('aiKeySaved') : ''}
                  onChange={(event) => set({ api_key: event.target.value })} />
         </label>
+        {draft.provider === 'compatible' && <label title={T('aiLessThinkingHint')}>
+          <input type="checkbox" checked={!!draft.less_thinking} onChange={(event) => set({ less_thinking: event.target.checked })} /> {T('aiLessThinking')}
+          <span className="hint">{T('aiLessThinkingHint')}</span>
+        </label>}
         <div className="ai-actions">
           <button className="primary" disabled={!draft.model.trim()} onClick={() => act('save')}>{T('save')}</button>
           <button disabled={!draft.model.trim()} onClick={() => act('test')}>{T('aiTest')}</button>

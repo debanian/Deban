@@ -1221,6 +1221,7 @@ class AIConnectionIn(BaseModel):
     model: str
     base_url: str = ""
     api_key: SecretStr = SecretStr("")
+    less_thinking: bool = False
 
     def connection_data(self):
         return {**self.model_dump(), "api_key": self.api_key.get_secret_value()}
