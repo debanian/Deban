@@ -13,6 +13,8 @@ on:
       - 'ui/**'
       - 'uv.lock'
       - 'pyproject.toml'
+      - 'tests/mac/**'
+      - 'tests/test_mac_files.py'
       - '.github/workflows/desktop-build.yml'
 
 permissions:
@@ -60,6 +62,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Check saving and choosing files
+        run: python3 -m unittest discover -s tests -p 'test_mac_files.py' -v
       - name: Build macOS app
         run: ./scripts/build-macos.sh
       - name: Archive macOS app
