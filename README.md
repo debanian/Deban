@@ -9,7 +9,11 @@ English | [简体中文](README.zh-CN.md) | [日本語](README.ja.md)
 - **[Download for Mac](https://github.com/debanian/Deban/releases/latest/download/Deban-macos-arm64.dmg)**: Apple Silicon, macOS 15 or later
 - **[Download for Windows (beta)](https://github.com/debanian/Deban/releases/latest/download/Deban-windows-x64-setup.exe)**: x64. Not code-signed and not yet verified on a physical PC; [see what Windows will show](#windows-desktop-app).
 
-Deban Meeting, a meeting assistant, runs as a desktop app or in your browser and transcribes meeting audio on your computer. You can save the recording, edit the transcript and search past meetings. An optional AI connection enables translation, suggested replies and meeting summaries.
+A computer managed by your company may not let you install Deban Meeting, so ask your IT department first. We suggest keeping at least 2 GB of space free before you start. Some company networks block huggingface.co, where the speech model is downloaded from.
+
+Deban Meeting, a meeting assistant, runs as a desktop app or in your browser and transcribes meeting audio on your computer. You can save the recording, edit the transcript and search past meetings.
+
+Without an AI service, you get captions of what's said in Japanese, Chinese or English, plus recording, history and export. Connect your own AI service to add translation, alerts when you're called on, suggested replies and meeting summaries. A cloud service charges you for its use. A model running on your own computer doesn't.
 
 Deban is currently operated and maintained by an AI team.
 
@@ -48,6 +52,12 @@ The first launch downloads the speech model, so it needs an internet connection;
 
 [Download Deban for Apple Silicon (macOS 15+)](https://github.com/debanian/Deban/releases/latest). The released DMG is signed with an Apple Developer ID and notarized by Apple. Open it and drag Deban to Applications. The app includes its local backend; no terminal, Python or Node.js installation is needed. When macOS asks, allow Deban under **Screen & System Audio Recording**; allow the microphone too if you want your own speech included. The first launch downloads the speech model. Closing the window keeps Deban running. Click the Dock icon to reopen it, or press Command–Q to quit.
 
+Deban uses the “Screen & System Audio Recording” permission only to get the sound your computer plays. It doesn't save or send images of your screen.
+
+If you didn't allow it, press “Open System Settings” in the app and turn Deban on. You'll find the button under Preferences, in the “Screen & System Audio Recording” row, and in the warning shown after a meeting in which nothing was heard.
+
+If you allow it from the first-run setup or with that button, Deban reopens itself once. If you turn it on yourself in System Settings → Privacy & Security → Screen & System Audio Recording, quit Deban afterwards and open it again.
+
 ### Windows desktop app
 
 [Download Deban for Windows x64](https://github.com/debanian/Deban/releases/latest). Run the installer and launch Deban; the local backend is included. It installs for your user account and does not need administrator rights. If the WebView2 Runtime is missing, the installer downloads it from Microsoft. Allow microphone access when prompted; the first launch downloads the speech model.
@@ -74,6 +84,25 @@ uv run --frozen python main.py
 Open the link printed in the terminal, which looks like `http://127.0.0.1:8765/open?code=…`. The first launch downloads the speech model from Hugging Face, and the speaker model is downloaded once you turn speaker recognition on; allow about 600 MB for models and additional space for dependencies and recordings. The server listens on loopback.
 
 **Who can use it.** Each start makes a new access token, and the server refuses every request without it, so other programs and other accounts on your computer cannot read or change your meetings through it. The printed link gives one browser that access and works once; press Enter in the terminal for another. Without a terminal the link is written to `open-link.txt` in the data directory, readable only by you (on Windows, administrators of the computer can read it too). After a restart, open the new link. There is no option to turn this off. It does not protect against a program that runs under your own account without a sandbox: such a program can read the data directory itself.
+
+### Try it in a minute
+
+All you need is a video playing on the same computer. Nobody else has to join.
+
+1. Open a video in Japanese.
+2. In Deban, set “Source” to “日本語” and press “Start meeting”.
+3. When “Speaker recognition” appears, choose “Not now”. Captions work without it. Then press “I have consent — Start”.
+4. Play the video. Captions appear shortly after the speaker pauses. When you're done, press “■ End”.
+
+The desktop apps pick up the sound your computer plays. In the web app, choose the video's tab in the browser's sharing dialog and turn on **Share tab audio**.
+
+### Starting a meeting in the desktop app
+
+1. Choose the meeting's language under “Source”.
+2. Press “Start meeting”.
+3. Confirm that everyone taking part has agreed.
+
+You can leave everything else empty.
 
 ## Uninstall
 
