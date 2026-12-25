@@ -9,7 +9,7 @@ import time
 import zipfile
 import uuid
 
-from . import APP_VERSION, config, db
+from . import APP_VERSION, config, db, erased_files
 
 log = logging.getLogger("exporter")
 
@@ -31,19 +31,67 @@ def _stamp():
     return datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
 
 
-def export_archive(dest: pathlib.Path, meeting_ids=None, include_voiceprints=False) -> dict:
-    dest = pathlib.Path(dest)
-    dest.parent.mkdir(parents=True, exist_ok=True)
+def _locate(folder, stored):
+    """The file behind a stored path: as recorded, or else by name in the current
+    data folder, which is where it is after the folder has been moved."""
+    if not stored:
+        return None
+    if pathlib.Path(stored).is_file():
+        return pathlib.Path(stored)
+    here = config.DATA_DIR / folder / erased_files.name_of(stored)
+    # Links resolved: looking by name never reads outside the data folder.
+    if here.is_file() and here.resolve().parent == config.DATA_DIR.resolve() / folder:
+        return here
+    return None
+
+
+def _recordings(meeting, segments):
+    """(stored path, file or None) for each recording of a meeting."""
+    paths = [r["path"] for r in segments] or ([meeting["audio_path"]] if meeting.get("audio_path") else [])
+    return [(stored, _locate("audio", stored)) for stored in paths]
+
+
+def _recordings_here(mid):
+    meeting = _rows("SELECT audio_path FROM meetings WHERE id=?", (mid,))
+    segments = _rows("SELECT path FROM audio_segments WHERE meeting_id=?", (mid,))
+    return _recordings(meeting[0], segments) if meeting else []
+
+
+def _selection(meeting_ids):
+    """The meetings and documents an export holds."""
     if meeting_ids:
         ph = ",".join("?" * len(meeting_ids))
         meetings = _rows(f"SELECT * FROM meetings WHERE id IN ({ph}) ORDER BY started_at", tuple(meeting_ids))
     else:
         meetings = _rows("SELECT * FROM meetings WHERE status='done' ORDER BY started_at")
-    speakers = _rows("SELECT * FROM speakers")
     ctx_ids = {r["context_id"] for m in meetings for r in _rows("SELECT context_id FROM meeting_contexts WHERE meeting_id=?", (m["id"],))}
     if not meeting_ids:
         ctx_ids |= {r["id"] for r in _rows("SELECT id FROM contexts")}
     contexts = _rows(f"SELECT * FROM contexts WHERE id IN ({','.join('?' * len(ctx_ids))})", tuple(ctx_ids)) if ctx_ids else []
+    return meetings, contexts
+
+
+def missing_files(meeting_ids=None) -> dict:
+    """What an export has to leave out because the file is not there: numbers and
+    the titles of the meetings concerned, never file names or paths."""
+    meetings, contexts = _selection(meeting_ids)
+    gone = {c["id"] for c in contexts if c.get("path") and not _locate("contexts", c["path"])}
+    recordings, titles = 0, []
+    for m in meetings:
+        lost = sum(found is None for _, found in _recordings_here(m["id"]))
+        recordings += lost
+        used = _rows("SELECT context_id FROM meeting_contexts WHERE meeting_id=?", (m["id"],))
+        if lost or any(r["context_id"] in gone for r in used):
+            titles.append(m.get("title") or time.strftime("%Y-%m-%d %H:%M", time.localtime(m["started_at"])))
+    return {"recordings": recordings, "documents": len(gone), "meetings": titles}
+
+
+def export_archive(dest: pathlib.Path, meeting_ids=None, include_voiceprints=False) -> dict:
+    dest = pathlib.Path(dest)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    meetings, contexts = _selection(meeting_ids)
+    missing = missing_files(meeting_ids)
+    speakers = _rows("SELECT * FROM speakers")
     spk_uuid = {s["id"]: s["uuid"] for s in speakers}
     ctx_uuid = {c["id"]: c["uuid"] for c in contexts}
     counts = {"meetings": 0, "utterances": 0, "speakers": len(speakers), "contexts": len(contexts), "recordings": 0}
@@ -59,8 +107,8 @@ def export_archive(dest: pathlib.Path, meeting_ids=None, include_voiceprints=Fal
         for c in contexts:
             chunks = _rows("SELECT seq, text FROM context_chunks WHERE context_id=? ORDER BY seq", (c["id"],))
             entry = {**c, "chunks": chunks, "file": ""}
-            p = pathlib.Path(c.get("path") or "")
-            if c.get("path") and p.exists():
+            p = _locate("contexts", c.get("path"))
+            if p:
                 arc = f"contexts/files/{c['uuid']}{p.suffix.lower()}"
                 z.write(p, arc)
                 entry["file"] = arc
@@ -82,10 +130,8 @@ def export_archive(dest: pathlib.Path, meeting_ids=None, include_voiceprints=Fal
                 except Exception:
                     r["people_uuids"] = []
             files = []
-            paths = [r["path"] for r in entry["audio_segments"]] or ([m["audio_path"]] if m.get("audio_path") else [])
-            for i, pth in enumerate(paths):
-                p = pathlib.Path(pth or "")
-                if p.exists():
+            for pth, p in _recordings(m, entry["audio_segments"]):
+                if p:
                     arc = f"recordings/{m['uuid']}/{p.name}"
                     z.write(p, arc)
                     files.append({"path": pth, "arc": arc})
@@ -107,9 +153,9 @@ def export_archive(dest: pathlib.Path, meeting_ids=None, include_voiceprints=Fal
             "format": FORMAT, "export_version": EXPORT_VERSION, "app_version": APP_VERSION,
             "schema_version": db.SCHEMA_VERSION, "created_at": time.time(),
             "created_at_iso": datetime.datetime.now().isoformat(timespec="seconds"),
-            "include_voiceprints": bool(include_voiceprints), "counts": counts,
+            "include_voiceprints": bool(include_voiceprints), "counts": counts, "missing": missing,
         }, ensure_ascii=False, indent=1))
-    return counts
+    return {**counts, "missing": missing}
 
 
 class ImportError_(Exception):
@@ -201,6 +247,14 @@ def import_archive(src: pathlib.Path, restore_voiceprints=False) -> dict:
         if int(man.get("export_version", 1)) > EXPORT_VERSION:
             raise ImportError_(f"archive was written by a newer Deban (export v{man.get('export_version')}); please update the app")
         tmpd = pathlib.Path(tmp)
+        listed = man.get("counts") or {}
+        summary["archive"] = {k: listed[k] for k in ("meetings", "recordings", "contexts") if isinstance(listed.get(k), int)}
+        lost = man.get("missing")
+        if isinstance(lost, dict):
+            summary["missing"] = {"recordings": int(lost.get("recordings") or 0),
+                                  "documents": int(lost.get("documents") or 0),
+                                  "meetings": [str(x) for x in lost.get("meetings") or []]}
+        found = {"meetings": 0, "recordings": 0, "contexts": 0}
 
         spk_map = {}
         existing = _rows("SELECT id, uuid, name FROM speakers")
@@ -233,6 +287,13 @@ def import_archive(src: pathlib.Path, restore_voiceprints=False) -> dict:
         for n in sorted(x for x in names if x.startswith("contexts/") and x.endswith(".json")):
             c = json.loads(z.read(n))
             new_id = c_uuid.get(c.get("uuid")) or c_hash.get(c.get("content_hash") or None)
+            if not c.get("file"):
+                found["contexts"] += 1
+            elif new_id:  # already here; its original counts only if it is still there
+                row = _rows("SELECT path FROM contexts WHERE id=?", (new_id,))
+                found["contexts"] += bool(row and _locate("contexts", row[0]["path"]))
+            else:
+                found["contexts"] += c["file"] in names
             if not new_id:
                 row = {k: v for k, v in c.items() if k not in ("id", "chunks", "file")}
                 if c.get("file") and c["file"] in names:
@@ -269,6 +330,8 @@ def import_archive(src: pathlib.Path, restore_voiceprints=False) -> dict:
                 summary["skipped"] += 1
                 if m.get("uuid") in present:  # so that a follow-up still finds it
                     mtg_map[m["id"]] = present[m["uuid"]]
+                    here = sum(p is not None for _, p in _recordings_here(present[m["uuid"]]))
+                    found["recordings"] += min(here, len(e.get("recording_files", [])))
                 continue
             try:
               with db.transaction():
@@ -361,4 +424,8 @@ def import_archive(src: pathlib.Path, restore_voiceprints=False) -> dict:
                     p.parent.mkdir(parents=True, exist_ok=True); p.write_bytes(z.read("voiceprints/self.npy"))
         except Exception:
             log.exception("import: settings")
+    found["meetings"] = summary["meetings"] + summary["skipped"]
+    found["recordings"] += summary["recordings"]
+    summary["found"] = found
+    summary["mismatch"] = any(found[k] != n for k, n in summary["archive"].items())
     return summary
