@@ -171,6 +171,7 @@ At start-up Deban Meeting may also finish the summary of a meeting that was not 
 - Transcripts, speaker labels, translations and AI suggestions can be wrong. Check them before relying on them.
 - Existing audio or video files cannot be imported. Import accepts `.deban` archives only.
 - AI features need your own account and API key; the provider may charge for use.
+- With the two cloud reasoning models we tried (gemma-4-26b and gpt-oss-120b), answers went over the app’s time limit or output limit, so alerts did not appear. Summaries may fail too.
 - Desktop apps capture all system audio, including sounds from other applications.
 - There is no automatic update. Download new versions from Releases.
 - The Windows installer is not code-signed, and we have not yet verified it on a physical PC.
