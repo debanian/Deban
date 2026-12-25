@@ -100,22 +100,18 @@ REFINE_TOPICS_SYS_TMPL = (
 
 def _norm_points(data, valid_uids):
     out = []
-    for p in answers.listed(data, "points"):
-        if isinstance(p, dict):
-            text = answers.text(p, "text").strip()
-            src = answers.text(p, "src").strip()
-            try:
-                uid = int(str(p.get("uid") or "0").lstrip("#") or 0)
-            except Exception:
-                uid = None
-            item = {"text": text, "uid": uid if uid in valid_uids else None}
-            if src and src != text:
-                item["src"] = src
-            out.append(item)
-        elif isinstance(p, str):
-            out.append({"text": p.strip(), "uid": None})
-        else:
-            answers.left_out("points[]", p)
+    for p in answers.entries(data, "points"):
+        p = answers.entry(p, "points[]")
+        text = answers.text(p, "text").strip()
+        src = answers.text(p, "src").strip()
+        try:
+            uid = int(str(p.get("uid") or "0").lstrip("#") or 0)
+        except Exception:
+            uid = None
+        item = {"text": text, "uid": uid if uid in valid_uids else None}
+        if src and src != text:
+            item["src"] = src
+        out.append(item)
     return [p for p in out if p["text"]]
 
 
@@ -980,7 +976,7 @@ class Pipeline:
             data = answers.mapping(data, "terms answer")
             terms = answers.strings(data, "terms")[:30]
             rules = []
-            for r in answers.listed(data, "rules"):
+            for r in answers.entries(data, "rules"):
                 r = answers.mapping(r, "rules[]")
                 desc = answers.text(r, "desc").strip()
                 kws = [k for k in answers.strings(r, "keywords") if usable_kw(k)][:10]
@@ -1010,7 +1006,7 @@ class Pipeline:
             f"{r['title']}: {_pts_line(json.loads(r['points'] or '[]'), with_uid=True)}" for r in rows)
         data = self.llm.chat_json(localization.localized_prompt("refine", REFINE_TOPICS_SYS_TMPL, out=out_name(), src=self.src_lang_name(self.meeting_id)),
                                   lines, max_tokens=2500, role="summary")
-        groups = answers.listed(answers.mapping(data, "refined topics"), "topics")
+        groups = answers.entries(answers.mapping(data, "refined topics"), "topics")
         by_id = {r["id"]: r for r in rows}
         valid_uids = {r["id"] for r in db.query(
             "SELECT id FROM utterances WHERE meeting_id=?", (mid,))}
@@ -1088,8 +1084,8 @@ class Pipeline:
         names = self.reasoning._names()
         def norm(field):
             out = []
-            for it in answers.listed(data, field):
-                it = answers.mapping(it, field + "[]")
+            for it in answers.entries(data, field):
+                it = answers.entry(it, field + "[]")
                 text = answers.text(it, "text").strip()
                 if not text:
                     continue
@@ -1098,6 +1094,8 @@ class Pipeline:
                 except Exception:
                     uid = None
                 item = {"text": text, "uid": uid if uid in valid else None}
+                if it.get("bare"):
+                    item["bare"] = True  # kept and shown, but never remembered: see memory
                 src = answers.text(it, "src").strip()
                 if src and src != text:
                     item["src"] = src
@@ -1657,7 +1655,7 @@ class Pipeline:
             except Exception:
                 continue
         applied = []
-        for f in answers.listed(data, "fixes"):
+        for f in answers.entries(data, "fixes"):
             try:
                 f = answers.mapping(f, "fixes[]")
                 uid = int(f.get("id"))

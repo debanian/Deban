@@ -15,17 +15,21 @@ def left_out(field, value):
 
 
 def strings(data, field):
-    """The strings of a list, or the one string given."""
+    """The strings of a list, or the one string given; an object counts by its "text"."""
     value = data.get(field)
-    if isinstance(value, str):
+    if isinstance(value, str) or isinstance(value, dict) and isinstance(value.get("text"), str):
         value = [value]
     if not isinstance(value, list):
         left_out(field, value)
         return []
+    out = []
     for item in value:
-        if not isinstance(item, str):
+        read = item.get("text") if isinstance(item, dict) else item
+        if not isinstance(read, str):
             left_out(field + "[]", item)
-    return [item.strip() for item in value if isinstance(item, str) and item.strip()]
+        elif read.strip():
+            out.append(read.strip())
+    return out
 
 
 def text(data, field):
@@ -47,6 +51,20 @@ def listed(data, field):
         return value
     left_out(field, value)
     return []
+
+
+def entries(data, field):
+    """A list of entries; a lone sentence or object is a list of one."""
+    value = data.get(field)
+    return [value] if isinstance(value, (str, dict)) else listed(data, field)
+
+
+def entry(value, field):
+    """One entry as an object. A bare sentence is an entry with only its text,
+    marked "bare": nothing says where it came from."""
+    if isinstance(value, (str, list)):
+        return {"text": value, "bare": True}
+    return mapping(value, field)
 
 
 def number(data, field):

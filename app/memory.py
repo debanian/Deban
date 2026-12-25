@@ -92,7 +92,7 @@ def extract_from_meeting(mid, llm, src_name, todos=None, self_names=()):
             n += 1
     names = [s for s in (self_names or []) if s]
     for t in (todos or []):
-        if not isinstance(t, dict):
+        if not isinstance(t, dict) or t.get("bare"):  # a memory needs a source
             continue
         owner = str(t.get("owner", "") or "").lower()
         text = str(t.get("text", "")).strip()

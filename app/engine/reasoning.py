@@ -603,7 +603,9 @@ class ReasoningEngine:
         data = answers.mapping(data, "attitudes")
         added = {}
         for s in missing:
-            d = answers.mapping(data.get(s), s)
+            d = data.get(s)
+            # A bare sentence is shown as guidance: nothing says it is one to speak.
+            d = {"guide": d} if isinstance(d, (str, list)) else answers.mapping(d, s)
             if answers.text(d, "src") or answers.text(d, "guide"):
                 replies[s] = {"guide": answers.text(d, "guide"), "guide_src": answers.text(d, "guide_src"),
                               "src": answers.text(d, "src"), "out": answers.text(d, "out")}
