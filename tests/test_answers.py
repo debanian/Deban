@@ -170,10 +170,52 @@ answer["content"] = {"summary": ["plain", {"text": "良い", "uid": uid, "owner"
                      "todos": [{"text": "資料を作る", "owner": {"a": 1}, "src": ["a"]}, ["nested"], {"owner": "林"}]}
 summary, todos, decisions = pipeline._final_summary(mid)
 answer["content"] = ["not", "an", "object"]
-print(json.dumps([[i["text"] for i in summary], summary[0].get("owner"), [(i["text"], i.get("owner"), i.get("src")) for i in todos],
-                  decisions, pipeline._final_summary(mid)]))
+print(json.dumps([[i["text"] for i in summary], summary[1].get("owner"), [(i["text"], i.get("owner"), i.get("src")) for i in todos],
+                  [i["text"] for i in decisions], pipeline._final_summary(mid)]))
 """)
-        self.assertEqual(out, [["良い", "一つ 二つ"], "田村 林", [["資料を作る", None, "a"]], [], [[], [], []]])
+        self.assertEqual(out, [["plain", "良い", "一つ 二つ"], "田村 林", [["資料を作る", None, "a"], ["nested", None, None]],
+                               ["not a list"], [[], [], []]])
+
+    def test_bare_sentences_in_the_summary_are_kept_without_a_source(self):
+        out = self.run_more("""
+result = []
+for content in ({f: ["会議メモを送る", " ", "業者に連絡する"] for f in ("summary", "todos", "decisions")},
+                {f: "来週までに資料をまとめる。" for f in ("summary", "todos", "decisions")},
+                {f: {"text": "一件だけ", "uid": uid} for f in ("summary", "todos", "decisions")}):
+    answer["content"] = content
+    result.append([[(i["text"], i["uid"] == uid, i["uid"] is None) for i in part] for part in pipeline._final_summary(mid)])
+print(json.dumps(result))
+""")
+        listed = [["会議メモを送る", False, True], ["業者に連絡する", False, True]]
+        paragraph = [["来週までに資料をまとめる。", False, True]]
+        single = [["一件だけ", True, False]]
+        self.assertEqual(out, [[listed] * 3, [paragraph] * 3, [single] * 3])
+
+    def test_a_bare_todo_is_not_remembered(self):
+        out = self.run_more("""
+answer["content"] = {"todos": ["田村が見積書を送る", {"text": "田村が会場を予約する", "uid": uid}]}
+todos = pipeline._final_summary(mid)[1]
+answer["content"] = {"facts": []}
+memory.extract_from_meeting(mid, pipeline.llm, "Japanese", todos=todos, self_names=["田村"])
+print(json.dumps([len(todos), [r["text"] for r in db.query("SELECT text FROM my_facts")]]))
+""")
+        self.assertEqual(out, [2, ["田村が会場を予約する"]])
+
+    def test_text_in_another_shape_is_still_read(self):
+        out = self.run_more("""
+from app import answers
+topics = []
+for points in ("一段の要約", {"text": "一件"}):
+    answer["content"] = {"title": "t", "points": points}
+    pipeline._summarize(mid, [{"uid": uid, "ts": 1, "spk": 0, "text": "a", "zh": ""}], last_topic=0)
+    topics.append([p["text"] for p in json.loads(db.query_one("SELECT points FROM topics ORDER BY id DESC LIMIT 1")["points"])])
+answer["content"] = {"items": ["第一项的译文", "第二项的译文"]}
+in_order = native_text.translate(pipeline.llm, ["一つ目", "二つ目"], "zh")
+answer["content"] = {"items": ["只有一条"]}
+short = native_text.translate(pipeline.llm, ["一つ目", "二つ目"], "zh")
+print(json.dumps([topics, answers.text({"f": [{"text": "a"}, "b"]}, "f"), answers.strings({"f": {"text": "c"}}, "f"), in_order, short]))
+""")
+        self.assertEqual(out, [[["一段の要約"], ["一件"]], "a b", ["c"], ["第一项的译文", "第二项的译文"], ["", ""]])
 
     def test_live_topics(self):
         out = self.run_more("""
