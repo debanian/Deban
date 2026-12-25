@@ -33,8 +33,8 @@ def language():
     return config.get("ui_lang") or config._system_lang() or "en"
 
 
-def message(key):
-    return MESSAGES.get(language(), MESSAGES["en"])[key]
+def message(key, chosen=None):
+    return MESSAGES.get(chosen or language(), MESSAGES["en"])[key]
 
 
 def prompt(instructions):

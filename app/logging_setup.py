@@ -79,12 +79,21 @@ def _log_uncaught():
     sys.unraisablehook = lambda args: args.exc_value is not None and report("cleanup", args.exc_value)
 
 
-def _backend_log_dir():
-    """Where the Windows desktop shell keeps the output of this process."""
+def _backend_log_dirs():
+    """Where the Windows desktop shell keeps, and used to keep, the output of this process."""
     if os.environ.get("MC_LAUNCHER") != "windows-tauri":
-        return None
+        return []
     base = os.environ.get("LOCALAPPDATA") or os.environ.get("APPDATA")
-    return pathlib.Path(base) / "Deban" / "logs" if base else None
+    if not base:
+        return []
+    base = pathlib.Path(base)
+    dirs = [base / "Deban-Desktop" / "logs"]
+    # Earlier builds wrote into Deban. Leave it alone when the Deban released
+    # before November 2026 lives there too: those are its files.
+    other = base / "Deban"
+    if not (other / "account.json").exists() and not (other / "accounts").exists():
+        dirs.append(other / "logs")
+    return dirs
 
 
 def remove_old_logs():
@@ -92,11 +101,15 @@ def remove_old_logs():
     marker = DATA_DIR / "logs-cleared"
     if marker.exists():
         return
+    # This process may be writing one already (the copy of earlier data is made
+    # after logging starts): let go of it; it is opened again at the next line.
+    for handler in logging.getLogger().handlers:
+        if isinstance(handler, logging.FileHandler):
+            handler.close()
     try:
         for path in DATA_DIR.glob("app.log*"):
             path.unlink(missing_ok=True)
-        shell = _backend_log_dir()
-        if shell:
+        for shell in _backend_log_dirs():
             # The shell holds this file open for appending: empty it, don't delete it.
             for path in shell.glob("backend.log*"):
                 with open(path, "w", encoding="utf-8"):

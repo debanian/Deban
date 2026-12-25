@@ -270,9 +270,11 @@ print(json.dumps({"log": (config.DATA_DIR / "app.log").read_text(encoding="utf-8
     def test_old_logs_are_removed_once(self):
         with tempfile.TemporaryDirectory() as data_dir, tempfile.TemporaryDirectory() as appdata:
             data = pathlib.Path(data_dir)
-            shell = pathlib.Path(appdata) / "Deban" / "logs"
-            shell.mkdir(parents=True)
-            old = [data / "app.log", data / "app.log.1", data / "app.log.3", shell / "backend.log"]
+            shells = [pathlib.Path(appdata) / name / "logs" for name in ("Deban", "Deban-Desktop")]
+            for shell in shells:
+                shell.mkdir(parents=True)
+            old = [data / "app.log", data / "app.log.1", data / "app.log.3",
+                   *(shell / "backend.log" for shell in shells)]
             for path in old:
                 path.write_text("SPOKENSECRET", encoding="utf-8")
             (data / "config.json").write_text("{}")
@@ -284,12 +286,23 @@ print(json.dumps({}))
 """
             run(code, data, {"MC_LAUNCHER": "windows-tauri", "LOCALAPPDATA": appdata})
             self.assertEqual([p.exists() for p in old[:3]], [False] * 3)
-            self.assertEqual(old[3].read_text(encoding="utf-8"), "")  # emptied: the shell holds it open
+            self.assertEqual([p.read_text(encoding="utf-8") for p in old[3:]], ["", ""])  # emptied: the shell holds it open
             self.assertTrue((data / "config.json").exists())
             # Logs written from now on stay.
             (data / "app.log").write_text("new", encoding="utf-8")
             run(code, data)
             self.assertEqual((data / "app.log").read_text(encoding="utf-8"), "new")
+
+    def test_the_folder_of_the_deban_released_before_november_2026_is_left_alone(self):
+        for marker in ("account.json", "accounts"):
+            with tempfile.TemporaryDirectory() as data_dir, tempfile.TemporaryDirectory() as appdata:
+                other = pathlib.Path(appdata) / "Deban"
+                (other / "logs").mkdir(parents=True)
+                (other / marker).mkdir()
+                (other / "logs" / "backend.log").write_text("theirs", encoding="utf-8")
+                run("from app.logging_setup import remove_old_logs\nremove_old_logs()\nprint('{}')",
+                    pathlib.Path(data_dir), {"MC_LAUNCHER": "windows-tauri", "LOCALAPPDATA": appdata})
+                self.assertEqual((other / "logs" / "backend.log").read_text(encoding="utf-8"), "theirs")
 
     def test_a_second_launch_leaves_the_running_instance_alone(self):
         from app.instance import InstanceLock

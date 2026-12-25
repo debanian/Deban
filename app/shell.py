@@ -11,7 +11,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import localization
+from . import config, localization
 
 # After this long the window also says to quit another Deban, in case one has the data.
 PATIENCE_SEC = 30
@@ -44,6 +44,15 @@ def _wait_for_line_or_close():
         os.read(0, 16)  # not sys.stdin: a thread inside its lock can abort the exit
 
 
+def _language():
+    # Not config.load(): that can write, and nothing here holds the data yet.
+    try:
+        chosen = json.loads((config.DATA_DIR / "config.json").read_bytes()).get("ui_lang")
+    except (OSError, ValueError, AttributeError):
+        chosen = None
+    return chosen or config._system_lang() or "en"
+
+
 def when_told_to_quit(then):
     def watch():
         try:
@@ -53,16 +62,18 @@ def when_told_to_quit(then):
     threading.Thread(target=watch, daemon=True, name="shell-pipe").start()
 
 
-def acquire_when_free(instance, port):
+def acquire_when_free(instance):
     """The app was killed and its service is still writing the recording it held, or
     another copy has this data. The window says which until the lock is free; the
     lock itself is not bent."""
     if instance.acquire():
         return
+    port = int(os.environ.get("MC_PORT") or config.DEFAULTS["port"])
     began = time.monotonic()
 
     def message():
-        return localization.message("waiting_for_save" if time.monotonic() - began < PATIENCE_SEC else "data_in_use")
+        key = "waiting_for_save" if time.monotonic() - began < PATIENCE_SEC else "data_in_use"
+        return localization.message(key, _language())
 
     class Waiting(BaseHTTPRequestHandler):
         def log_message(self, *args):

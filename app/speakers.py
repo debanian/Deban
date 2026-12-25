@@ -4,7 +4,7 @@ import threading
 
 import numpy as np
 
-from . import config, consent, db, models
+from . import config, consent, db, models, upgrade_backup
 
 log = logging.getLogger("speakers")
 
@@ -33,7 +33,12 @@ class SpeakerStore:
         self._load_self()
 
     def _load(self):
-        for r in db.query("SELECT * FROM speakers ORDER BY id"):
+        rows = []
+        try:
+            db.carry_on_if_damaged(lambda: rows.extend(db.query("SELECT * FROM speakers ORDER BY id")))
+        except upgrade_backup.BackupFailed:
+            return  # the window says why; loaded again once a copy exists
+        for r in rows:
             if r["embedding"]:
                 emb = np.frombuffer(r["embedding"], dtype=np.float64)
                 self.ids.append(r["id"])

@@ -3,7 +3,7 @@ import os
 import socket
 import sys
 
-from app import config, localization, shell
+from app import config, localization, shell, upgrade_backup
 from app.logging_setup import remove_old_logs, setup
 
 
@@ -22,11 +22,17 @@ def main():
             os._exit(0)
 
         shell.when_told_to_quit(quit_now)
-        shell.acquire_when_free(instance, config.load()["port"])
+        shell.acquire_when_free(instance)
     elif not instance.acquire():
         setup().error("Deban is already using this data directory.")
         sys.exit(1)
-    remove_old_logs()  # only with the lock held: no other instance is writing
+    # Before anything changes an earlier version's data, a copy of it is made, and
+    # the logs stay until there is one. Both with the lock held: no other instance
+    # is writing.
+    if upgrade_backup.needed():
+        upgrade_backup.wait()
+    else:
+        remove_old_logs()
     log = setup()
     cfg = config.load()
     with socket.socket() as s:
