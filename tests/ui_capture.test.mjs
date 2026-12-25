@@ -34,6 +34,8 @@ test('the settings page still opens when asking fails, and a failure to open is 
 // capture.js with the browser around it replaced. The import of the worklet is Vite's.
 const source = readFileSync(new URL('../ui/src/capture.js', import.meta.url), 'utf8')
   .replace(/^import workletUrl .*$/m, "const workletUrl = 'worklet'")
+  // A data: module cannot resolve a relative import.
+  .replace("'./auth.js'", JSON.stringify(new URL('../ui/src/auth.js', import.meta.url).href))
 const { prepareCapture } = await import(`data:text/javascript,${encodeURIComponent(source)}`)
 
 async function meeting(send) {
