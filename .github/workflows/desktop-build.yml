@@ -9,11 +9,12 @@ on:
       - 'src-tauri/**'
       - 'scripts/build-*.ps1'
       - 'scripts/build-*.sh'
+      - 'tests/windows/**'
       - 'ui/**'
       - 'uv.lock'
       - 'pyproject.toml'
       - 'tests/mac/**'
-      - 'tests/test_mac_files.py'
+      - 'tests/test_mac_*.py'
       - '.github/workflows/desktop-build.yml'
 
 permissions:
@@ -39,6 +40,14 @@ jobs:
       - name: Build Windows installer
         shell: pwsh
         run: ./scripts/build-windows.ps1
+      - name: Install it and save and choose files in its window
+        run: node tests/windows/installed_app.mjs
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: deban-windows-check-screen
+          path: ${{ runner.temp }}/deban-installed/failure.png
+          if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         with:
           name: deban-windows-installer
@@ -53,8 +62,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Check saving and choosing files
-        run: python3 -m unittest discover -s tests -p 'test_mac_files.py' -v
+      - name: Check saving and choosing files, and the menu shortcuts
+        run: python3 -m unittest discover -s tests -p 'test_mac_*.py' -v
       - name: Build macOS app
         run: ./scripts/build-macos.sh
       - name: Archive macOS app
