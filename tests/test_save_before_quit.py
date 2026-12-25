@@ -108,6 +108,11 @@ def seconds(path):
         return w.getnframes() / w.getframerate()
 def wav(mid, part=""):
     return config.DATA_DIR / "audio" / f"meeting-{mid}{part}.wav"
+def settle():
+    # An archive thread still printing its failure when the interpreter exits can crash it.
+    for thread in threading.enumerate():
+        if "_archive" in thread.name:
+            thread.join(30)
 """
 
 
@@ -118,6 +123,7 @@ mid = recorded_meeting()
 db.execute, db.insert = broken, broken
 pipeline.end_meeting(by_user=True)
 pipeline.shutdown()
+settle()
 print(json.dumps(seconds(wav(mid))))
 """)
         self.assertEqual(out, 4.0)
@@ -129,6 +135,7 @@ wav(mid).write_bytes(b"EARLIER")
 db.query_one = broken
 pipeline.end_meeting(by_user=True)
 pipeline.shutdown()
+settle()
 print(json.dumps([wav(mid).read_bytes() == b"EARLIER", seconds(wav(mid, "-p1"))]))
 """)
         self.assertEqual(out, [True, 4.0])
@@ -146,7 +153,9 @@ pipeline.end_meeting(by_user=True)
 second = recorded_meeting()
 began = time.monotonic()
 pipeline.shutdown()
-print(json.dumps([seconds(wav(first)), seconds(wav(second)), time.monotonic() - began >= 1.5]))
+took = time.monotonic() - began
+settle()
+print(json.dumps([seconds(wav(first)), seconds(wav(second)), took >= 1.5]))
 """)
         self.assertEqual(out, [4.0, 4.0, True])
 
