@@ -6,6 +6,7 @@ app is quitting; the pipe closing means the app is gone, however it went."""
 import html
 import json
 import os
+import socketserver
 import sys
 import threading
 import time
@@ -75,6 +76,16 @@ def when_told_to_quit(then):
     threading.Thread(target=watch, daemon=True, name="shell-pipe").start()
 
 
+class _WaitingServer(ThreadingHTTPServer):
+    """HTTPServer looks the address it bound up by name before it listens. On some
+    Macs that takes half a minute, and until then the app cannot show that it is
+    waiting. Nothing here needs the name."""
+
+    def server_bind(self):
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
+
+
 def acquire_when_free(instance):
     """The app was killed and its service is still writing the recording it held, or
     another copy has this data. The window says which until the lock is free; the
@@ -112,7 +123,7 @@ def acquire_when_free(instance):
             self.end_headers()
             self.wfile.write(body)
 
-    server = ThreadingHTTPServer(("127.0.0.1", port), Waiting)
+    server = _WaitingServer(("127.0.0.1", port), Waiting)
     server.daemon_threads = True
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:

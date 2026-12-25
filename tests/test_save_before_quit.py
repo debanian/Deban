@@ -14,7 +14,7 @@ import unittest
 import urllib.request
 import wave
 
-from test_data_layer import service_python
+from test_data_layer import run, service_python
 from test_erase import Case
 from test_recording_saved_first import ENDED
 
@@ -352,6 +352,41 @@ class ServiceTests(unittest.TestCase):
         self.wait_status(lambda s: s.get("ready"))
         second.stdin.close()
         self.assertEqual(second.wait(60), 0)
+
+
+class WaitingPageTests(unittest.TestCase):
+    def test_it_is_up_at_once_when_looking_a_name_up_hangs(self):
+        """On some Macs looking 127.0.0.1 up takes half a minute, and HTTPServer does it
+        before it listens: until then the app could not show that it is waiting."""
+        with tempfile.TemporaryDirectory() as data:
+            out = run("""
+import json, os, socket, threading, time, urllib.request
+def hangs(*args):
+    time.sleep(30)
+socket.getfqdn = socket.gethostbyaddr = hangs
+from app import shell
+free = threading.Event()
+class Held:
+    calls = 0
+    def acquire(self):
+        self.calls += 1
+        return self.calls > 1 and free.is_set()
+os.environ["MC_PORT"] = "%d"
+waiting = threading.Thread(target=shell.acquire_when_free, args=(Held(),), daemon=True)
+opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+answered, began = None, time.monotonic()
+waiting.start()
+while answered is None and time.monotonic() - began < 1:
+    try:
+        with opener.open("http://127.0.0.1:%d/health", timeout=0.25) as response:
+            answered = response.status
+    except OSError:
+        time.sleep(0.02)
+free.set()
+waiting.join(20)
+print(json.dumps([answered, waiting.is_alive()]))
+""" % ((free_port(),) * 2), pathlib.Path(data))
+        self.assertEqual(out, [204, False])
 
 
 if __name__ == "__main__":
