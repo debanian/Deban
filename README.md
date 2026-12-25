@@ -1,4 +1,9 @@
 > This page describes version 1.0.3, which is not released yet. The current download is 1.0.2 and handles some data differently: see the [privacy policy](https://deban.app/privacy).
+>
+> **Known issues in 1.0.0–1.0.2**
+>
+> - With saving the recording turned on, click **End meeting** and wait until Deban shows “Previous meeting archived ✓” before you quit (Command–Q on the Mac, **Quit Deban** in the Windows tray). Otherwise the recording of that meeting is lost. With an AI provider connected, the wait is longer.
+> - On the Mac, exporting a transcript as Markdown or SRT, downloading a `.deban` archive, uploading reference documents and importing an archive do not work. 1.0.3 will fix this, so wait for 1.0.3 before you move to another computer or delete old data.
 
 <h1 align="center"><img src="ui/public/icon-mark.png" alt="" width="48" align="absmiddle"> Deban</h1>
 
